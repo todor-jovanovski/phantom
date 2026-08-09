@@ -37,6 +37,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // The committed fixtures ship inside the APK, so the on-device picker and FixturesParseTest read the
+    // same files and a fixture cannot pass the build while being missing from the app.
+    sourceSets.getByName("main") {
+        assets.srcDir("../fixtures")
+    }
 }
 
 dependencies {
@@ -49,6 +55,7 @@ dependencies {
 
     // Only the JsonElement tree API is used, so the serialization compiler plugin is not applied.
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.core)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -59,4 +66,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
+    testImplementation(libs.kotlinx.coroutines.test)
 }

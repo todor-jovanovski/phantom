@@ -33,9 +33,10 @@ sealed interface PhantomEvent {
     data class AdvertisingStarted(
         override val atMillis: Long,
         val advertisedName: String?,
-        val serviceUuid: UUID,
+        val serviceUuid: UUID?,
     ) : PhantomEvent {
-        override fun render() = "advertising as ${advertisedName ?: "(no name)"}  $serviceUuid"
+        override fun render() =
+            "advertising as ${advertisedName ?: "(no name)"}  ${serviceUuid ?: "(no service UUID)"}"
     }
 
     data class AdvertisingFailed(
@@ -122,6 +123,72 @@ sealed interface PhantomEvent {
             result = 31 * result + payload.contentHashCode()
             return result
         }
+    }
+
+    data class WriteReceived(
+        override val atMillis: Long,
+        val address: String,
+        val characteristic: UUID,
+        val value: ByteArray,
+    ) : PhantomEvent {
+        override fun render() = "write <- ${value.toHex()} (${value.size}B)  $address  $characteristic"
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is WriteReceived) return false
+            return atMillis == other.atMillis &&
+                address == other.address &&
+                characteristic == other.characteristic &&
+                value.contentEquals(other.value)
+        }
+
+        override fun hashCode(): Int {
+            var result = atMillis.hashCode()
+            result = 31 * result + address.hashCode()
+            result = 31 * result + characteristic.hashCode()
+            result = 31 * result + value.contentHashCode()
+            return result
+        }
+    }
+
+    data class ScheduleSlipped(
+        override val atMillis: Long,
+        val characteristic: UUID,
+        val slipMs: Long,
+    ) : PhantomEvent {
+        override fun render() = "schedule slipped ${slipMs}ms behind  $characteristic"
+    }
+
+    data class AdvertiseIntervalApproximated(
+        override val atMillis: Long,
+        val requestedMs: Int,
+        val nominalMs: Int,
+        val mode: String,
+    ) : PhantomEvent {
+        override fun render() =
+            "interval ${requestedMs}ms requested -> $mode, nominally ${nominalMs}ms"
+    }
+
+    data class AdvertisingRefused(
+        override val atMillis: Long,
+        val reason: String,
+    ) : PhantomEvent {
+        override fun render() = "advertising REFUSED before start\n$reason"
+    }
+
+    data class AdapterRenamed(
+        override val atMillis: Long,
+        val from: String?,
+        val to: String,
+    ) : PhantomEvent {
+        override fun render() = "adapter renamed ${from ?: "(unknown)"} -> $to, restored on stop"
+    }
+
+    data class AdapterNameRestored(
+        override val atMillis: Long,
+        val to: String,
+    ) : PhantomEvent {
+        override fun render() = "adapter name restored to $to"
     }
 
     data class NotificationRefused(

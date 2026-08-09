@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,6 +42,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.phantom.platform.BlePermissions
+import dev.phantom.profile.AdvertiseModeChoice
+
+private const val AUTO_MODE = "from profile"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,7 +76,7 @@ private fun PhantomScreen(modifier: Modifier = Modifier) {
     ) {
         Text("Phantom", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(
-            "kill criterion — one service, one characteristic, one counter",
+            "a BLE peripheral defined by a committed profile",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -89,8 +94,8 @@ private fun PhantomScreen(modifier: Modifier = Modifier) {
         if (state.notificationsFlowing) {
             Banner(
                 text = "Stack accepted ${state.notificationsAccepted} notification(s) for a subscribed " +
-                    "central over a custom 128-bit service. The criterion is met when those bytes " +
-                    "appear on the second phone — confirm there, not here.",
+                    "central. That only says the local stack took the payload — confirm the bytes on the " +
+                    "second phone, not here.",
                 background = Color(0xFF1B5E20),
                 foreground = Color.White,
             )
@@ -112,6 +117,19 @@ private fun PhantomScreen(modifier: Modifier = Modifier) {
 
         Spacer(Modifier.height(12.dp))
 
+        Picker("profile", state.fixtures, state.selectedFixture, state.running) { vm.selectFixture(it) }
+
+        // Android offers three coarse modes rather than an interval, so overriding what a profile's
+        // intervalMs resolved to is the only way to measure the gap against a real stack.
+        Picker(
+            label = "advertise mode",
+            options = listOf(AUTO_MODE) + AdvertiseModeChoice.entries.map { it.token },
+            selected = state.modeOverride?.token ?: AUTO_MODE,
+            disabled = state.running,
+        ) { token ->
+            vm.selectMode(AdvertiseModeChoice.entries.firstOrNull { it.token == token })
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -129,6 +147,30 @@ private fun PhantomScreen(modifier: Modifier = Modifier) {
         }
 
         EventLog(state.log, Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun Picker(
+    label: String,
+    options: List<String>,
+    selected: String?,
+    disabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    ) {
+        items(options) { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                enabled = !disabled,
+                label = { Text(option.removeSuffix(".json"), fontSize = 12.sp) },
+            )
+        }
     }
 }
 

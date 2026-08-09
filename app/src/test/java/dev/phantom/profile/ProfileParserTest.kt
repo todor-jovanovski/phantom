@@ -119,7 +119,7 @@ class ProfileParserTest {
                   "behaviour": { "type": "sequence", "values": ["01", "02"], "stepMs": 10 } },
                 { "uuid": "2a1b", "name": "generated", "properties": ["read"],
                   "behaviour": { "type": "generator", "shape": "sine", "encoding": "int16le",
-                                 "periodMs": 50, "amplitude": 2048 } }
+                                 "stepMs": 50, "periodMs": 1000, "amplitude": 2048 } }
                 """
             )
         ).profile
@@ -137,12 +137,97 @@ class ProfileParserTest {
                 """
                 { "uuid": "2a19", "name": "wave", "properties": ["notify"],
                   "behaviour": { "type": "generator", "shape": "sawtooth", "encoding": "float32le",
-                                 "periodMs": 50, "amplitude": 2048 } }
+                                 "stepMs": 50, "periodMs": 1000, "amplitude": 2048 } }
                 """
             )
         ).profile
 
-        assertEquals(BehaviourSpec.Generator(Shape.SAWTOOTH, Encoding.FLOAT32LE, 50, 2048.0, 0.0), profile.behaviours["wave"])
+        assertEquals(
+            BehaviourSpec.Generator(Shape.Sawtooth(1000), Encoding.FLOAT32LE, 50, 2048.0, 0.0),
+            profile.behaviours["wave"],
+        )
+    }
+
+    @Test
+    fun `a counter rejects the periodMs a waveform would need`() {
+        assertRejected(
+            profileWith(
+                """{ "uuid": "2a19", "name": "tick", "properties": ["notify"],
+                     "behaviour": { "type": "generator", "shape": "counter", "encoding": "uint8",
+                                    "stepMs": 500, "periodMs": 1000, "amplitude": 100 } }"""
+            ),
+            pointer = "services[0].characteristics[0].behaviour.periodMs",
+            messagePart = "unknown key",
+        )
+    }
+
+    @Test
+    fun `a random generator is seeded so the same profile produces the same bytes`() {
+        val profile = valid(
+            profileWith(
+                """
+                { "uuid": "2a19", "name": "noise", "properties": ["notify"],
+                  "behaviour": { "type": "generator", "shape": "random", "encoding": "uint8",
+                                 "stepMs": 100, "amplitude": 120, "offset": 128 } }
+                """
+            )
+        ).profile
+
+        assertEquals(Shape.Random(Shape.Random.DEFAULT_SEED), (profile.behaviours["noise"] as BehaviourSpec.Generator).shape)
+    }
+
+    @Test
+    fun `an explicit seed is kept`() {
+        val profile = valid(
+            profileWith(
+                """
+                { "uuid": "2a19", "name": "noise", "properties": ["notify"],
+                  "behaviour": { "type": "generator", "shape": "random", "encoding": "uint8",
+                                 "stepMs": 100, "seed": 42, "amplitude": 120, "offset": 128 } }
+                """
+            )
+        ).profile
+
+        assertEquals(Shape.Random(42), (profile.behaviours["noise"] as BehaviourSpec.Generator).shape)
+    }
+
+    @Test
+    fun `a generator that overflows its encoding is rejected at load`() {
+        assertRejected(
+            profileWith(
+                """{ "uuid": "2a19", "name": "wave", "properties": ["notify"],
+                     "behaviour": { "type": "generator", "shape": "sine", "encoding": "int16le",
+                                    "stepMs": 50, "periodMs": 1000, "amplitude": 40000 } }"""
+            ),
+            pointer = "services[0].characteristics[0].behaviour.amplitude",
+            messagePart = "does not fit int16le",
+        )
+    }
+
+    @Test
+    fun `a counter whose offset pushes it past its encoding is rejected`() {
+        assertRejected(
+            profileWith(
+                """{ "uuid": "2a19", "name": "tick", "properties": ["notify"],
+                     "behaviour": { "type": "generator", "shape": "counter", "encoding": "uint8",
+                                    "stepMs": 500, "amplitude": 100, "offset": 200 } }"""
+            ),
+            pointer = "services[0].characteristics[0].behaviour.amplitude",
+            messagePart = "does not fit uint8",
+        )
+    }
+
+    @Test
+    fun `a generator amplitude must be positive`() {
+        assertRejected(
+            profileWith(
+                """{ "uuid": "2a19", "name": "wave", "properties": ["notify"],
+                     "behaviour": { "type": "generator", "shape": "counter", "encoding": "uint8",
+                                    "stepMs": 500, "amplitude": 0 } }"""
+            ),
+            pointer = "services[0].characteristics[0].behaviour.amplitude",
+            messagePart = "must be positive",
+        )
     }
 
     @Test
@@ -413,7 +498,7 @@ class ProfileParserTest {
         )
     }
 
-    // The README promises a field-by-field breakdown, and one error at a time is not that.
+    // One rejection at a time would mean one edit-install-run cycle per typo.
     @Test
     fun `every independent fault is reported in one pass`() {
         val errors = errors(

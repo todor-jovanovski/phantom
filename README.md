@@ -100,7 +100,8 @@ A profile describes the advertisement and the GATT tree.
             "type": "generator",
             "shape": "sine",
             "encoding": "int16le",
-            "periodMs": 50,
+            "stepMs": 50,        // emit twenty times a second
+            "periodMs": 1000,    // one full sine cycle per second
             "amplitude": 2048,
             "offset": 0
           }
@@ -139,6 +140,22 @@ Each characteristic takes its value from one of five behaviours.
 | `generator` | `sine`, `sawtooth`, `random` or `counter`, encoded as `uint8`, `int16le`, `int32le` or `float32le` |
 | `echo` | writes to this characteristic reappear on another one after an optional delay |
 | `replay` | plays back a recorded capture with its original timing |
+
+A behaviour starts when a central subscribes to the characteristic and resets when the last one drops, so a
+test sees the same first value however long connection setup took.
+A characteristic that is only ever read returns the value its behaviour starts from.
+
+`stepMs` says how often to emit and means the same thing on `sequence` and `generator`.
+A `sine` or `sawtooth` additionally takes `periodMs`, the length of one waveform cycle; a `counter` and a
+`random` have no cycle and reject it.
+A `counter` wraps at `amplitude`, and a generator whose reachable range does not fit its encoding is rejected
+at load rather than saturating on the wire.
+`random` takes an optional `seed` and defaults to a fixed one, because a fixture that produces different
+bytes on every run cannot be asserted against.
+
+A `replay` carries its frames inline as `{ "atMs": 0, "hex": "01ff" }`, ordered by time.
+Out-of-order frames are rejected rather than sorted: silently reordering a capture would make the fixture
+claim a timing it never observed.
 
 Android has no per-advertisement local name, so `localName` renames the phone's Bluetooth identity for the
 run.

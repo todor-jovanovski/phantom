@@ -43,7 +43,6 @@ object GattFlags {
     )
 
     const val WRITE_PROPERTIES = PROPERTY_WRITE or PROPERTY_WRITE_NO_RESPONSE or PROPERTY_SIGNED_WRITE
-    const val SUBSCRIBE_PROPERTIES = PROPERTY_NOTIFY or PROPERTY_INDICATE
 
     fun impliedPermissions(properties: Int): Int {
         var implied = 0

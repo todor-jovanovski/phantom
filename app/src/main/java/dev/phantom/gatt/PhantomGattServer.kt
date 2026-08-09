@@ -28,6 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
 @SuppressLint("MissingPermission") // gated before start() by BlePermissions.allGranted
 class PhantomGattServer(private val context: Context) {
 
+    class Write(val characteristic: UUID, val value: ByteArray)
+
     private class Central(val device: BluetoothDevice) {
         @Volatile
         var mtu: Int = DEFAULT_ATT_MTU
@@ -50,6 +52,17 @@ class PhantomGattServer(private val context: Context) {
 
     private val _subscriberCount = MutableStateFlow(0)
     val subscriberCount: StateFlow<Int> = _subscriberCount.asStateFlow()
+
+    private val _subscribedCharacteristics = MutableStateFlow<Set<UUID>>(emptySet())
+    val subscribedCharacteristics: StateFlow<Set<UUID>> = _subscribedCharacteristics.asStateFlow()
+
+    // Separate from `events` because that replays: a replayed write would fire an echo for something that
+    // happened in a previous run.
+    private val _writes = MutableSharedFlow<Write>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val writes: SharedFlow<Write> = _writes.asSharedFlow()
 
     private var server: BluetoothGattServer? = null
 
@@ -165,6 +178,7 @@ class PhantomGattServer(private val context: Context) {
         server = null
         _connectedCount.value = 0
         _subscriberCount.value = 0
+        _subscribedCharacteristics.value = emptySet()
     }
 
     fun notifySubscribers(characteristicUuid: UUID, value: ByteArray) {
@@ -246,7 +260,7 @@ class PhantomGattServer(private val context: Context) {
                     emit(PhantomEvent.CentralDisconnected(now(), device.address, status))
                 }
             }
-            publishCounts()
+            publishState()
         }
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
@@ -276,6 +290,46 @@ class PhantomGattServer(private val context: Context) {
             emit(
                 PhantomEvent.ReadServed(now(), device.address, characteristic.uuid, offset, slice.size)
             )
+        }
+
+        override fun onCharacteristicWriteRequest(
+            device: BluetoothDevice,
+            requestId: Int,
+            characteristic: BluetoothGattCharacteristic,
+            preparedWrite: Boolean,
+            responseNeeded: Boolean,
+            offset: Int,
+            value: ByteArray,
+        ) {
+            // Long writes arrive as fragments to assemble in onExecuteWrite. Refusing explicitly is worse
+            // than supporting them and better than the silent timeout of having no override at all.
+            if (preparedWrite) {
+                respond(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, offset, responseNeeded)
+                emit(
+                    PhantomEvent.Warning(
+                        now(),
+                        "prepared write refused on ${characteristic.uuid} — long writes are not supported",
+                    )
+                )
+                return
+            }
+
+            if (offset != 0) {
+                respond(device, requestId, BluetoothGatt.GATT_INVALID_OFFSET, offset, responseNeeded)
+                return
+            }
+
+            currentValues[characteristic.uuid] = value
+            emit(PhantomEvent.WriteReceived(now(), device.address, characteristic.uuid, value))
+            _writes.tryEmit(Write(characteristic.uuid, value))
+
+            if (responseNeeded) {
+                server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
+            }
+        }
+
+        override fun onExecuteWrite(device: BluetoothDevice, requestId: Int, execute: Boolean) {
+            server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null)
         }
 
         override fun onDescriptorReadRequest(
@@ -344,13 +398,24 @@ class PhantomGattServer(private val context: Context) {
             if (responseNeeded) {
                 server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
             }
-            publishCounts()
+            publishState()
         }
     }
 
-    private fun publishCounts() {
+    private fun respond(
+        device: BluetoothDevice,
+        requestId: Int,
+        status: Int,
+        offset: Int,
+        responseNeeded: Boolean,
+    ) {
+        if (responseNeeded) server?.sendResponse(device, requestId, status, offset, null)
+    }
+
+    private fun publishState() {
         _connectedCount.value = centrals.size
         _subscriberCount.value = centrals.values.count { it.subscriptions.isNotEmpty() }
+        _subscribedCharacteristics.value = centrals.values.flatMapTo(mutableSetOf()) { it.subscriptions.keys }
     }
 
     private fun emit(event: PhantomEvent) {

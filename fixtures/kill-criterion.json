@@ -1,0 +1,33 @@
+{
+  "name": "kill-criterion",
+  "advertise": {
+    "serviceUuids": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"],
+    "includeName": false,
+    "connectable": true,
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+      "primary": true,
+      "characteristics": [
+        {
+          "uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+          "name": "counter",
+          "properties": ["read", "notify"],
+          "permissions": ["read"],
+          "behaviour": {
+            "type": "generator",
+            "shape": "counter",
+            "encoding": "int32le",
+            "stepMs": 500,
+            "amplitude": 2147483647
+          }
+        }
+      ]
+    }
+  ]
+}

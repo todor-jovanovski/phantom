@@ -1,21 +1,20 @@
 package dev.phantom.ui
 
 import android.app.Application
-import android.bluetooth.BluetoothAdapter
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.phantom.advertise.BleCapability
-import dev.phantom.advertise.PhantomAdvertiser
 import dev.phantom.gatt.PhantomEvent
-import dev.phantom.gatt.PhantomGattServer
+import dev.phantom.platform.AdapterName
 import dev.phantom.platform.BlePermissions
+import dev.phantom.profile.AdvertiseModeChoice
+import dev.phantom.profile.ParseResult
+import dev.phantom.profile.ProfileParser
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class PhantomViewModel(app: Application) : AndroidViewModel(app) {
@@ -25,6 +24,9 @@ class PhantomViewModel(app: Application) : AndroidViewModel(app) {
     data class UiState(
         val capabilityFailure: String? = null,
         val permissionsGranted: Boolean = false,
+        val fixtures: List<String> = emptyList(),
+        val selectedFixture: String? = null,
+        val modeOverride: AdvertiseModeChoice? = null,
         val running: Boolean = false,
         val advertisedName: String? = null,
         val connected: Int = 0,
@@ -38,22 +40,41 @@ class PhantomViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private val server = PhantomGattServer(app)
-    private var advertiser: PhantomAdvertiser? = null
-
-    private var tickJob: Job? = null
+    private var session: PhantomSession? = null
     private var collectJob: Job? = null
     private var startedAt = 0L
-    private var counter = 0
 
     init {
-        refreshPermissions()
+        val fixtures = Fixtures.names(getApplication())
+        _state.value = _state.value.copy(
+            permissionsGranted = BlePermissions.allGranted(getApplication()),
+            fixtures = fixtures,
+            selectedFixture = fixtures.firstOrNull(),
+        )
+        restoreBorrowedName()
+    }
+
+    // A run killed mid-rename leaves the phone called something else, and only this app knows its real
+    // name. Repairing at launch rather than at the next start means opening Phantom is enough.
+    private fun restoreBorrowedName() {
+        val adapter = (BleCapability.probe(getApplication()) as? BleCapability.Ready)?.adapter ?: return
+        AdapterName(getApplication(), adapter).restore()
     }
 
     fun refreshPermissions() {
         _state.value = _state.value.copy(
             permissionsGranted = BlePermissions.allGranted(getApplication())
         )
+    }
+
+    fun selectFixture(name: String) {
+        if (_state.value.running) return
+        _state.value = _state.value.copy(selectedFixture = name)
+    }
+
+    fun selectMode(mode: AdvertiseModeChoice?) {
+        if (_state.value.running) return
+        _state.value = _state.value.copy(modeOverride = mode)
     }
 
     fun start() {
@@ -68,8 +89,9 @@ class PhantomViewModel(app: Application) : AndroidViewModel(app) {
             is BleCapability.Ready -> capability.adapter
         }
 
+        val fixture = _state.value.selectedFixture ?: return
+
         startedAt = SystemClock.elapsedRealtime()
-        counter = 0
         _state.value = _state.value.copy(
             capabilityFailure = null,
             running = true,
@@ -77,96 +99,61 @@ class PhantomViewModel(app: Application) : AndroidViewModel(app) {
             notificationsAccepted = 0,
         )
 
-        observeServer()
-
-        if (!server.start(KillCriterion.spec)) {
-            append("could not open the GATT server")
-            stop()
+        val parsed = ProfileParser.parse(Fixtures.read(getApplication(), fixture))
+        if (parsed is ParseResult.Invalid) {
+            parsed.errors.forEach { append("REJECTED  $it") }
+            _state.value = _state.value.copy(running = false)
             return
         }
 
-        startAdvertising(adapter)
-        startTicking()
+        val valid = parsed as ParseResult.Valid
+        valid.warnings.forEach { append("WARNING  $it") }
+
+        val started = PhantomSession(getApplication(), adapter, viewModelScope)
+        session = started
+        observe(started)
+
+        viewModelScope.launch {
+            val mode = _state.value.modeOverride
+                ?: AdvertiseModeChoice.nearest(valid.profile.advertising.intervalMs)
+            if (!started.start(valid.profile, mode)) stop()
+        }
     }
 
     fun stop() {
-        tickJob?.cancel()
-        tickJob = null
         collectJob?.cancel()
         collectJob = null
-        advertiser?.stop()
-        advertiser = null
-        server.stop()
-        _state.value = _state.value.copy(running = false, advertisedName = null, connected = 0, subscribers = 0)
+        session?.stop()
+        session = null
+        _state.value = _state.value.copy(
+            running = false,
+            advertisedName = null,
+            connected = 0,
+            subscribers = 0,
+        )
         append("stopped")
     }
 
-    private fun startAdvertising(adapter: BluetoothAdapter) {
-        val adv = PhantomAdvertiser(adapter)
-        advertiser = adv
-
-        // AdvertiseCallback arrives on a binder thread and append() read-modify-writes the log, so
-        // every mutation is funnelled onto viewModelScope rather than racing the event collector.
-        adv.start(KillCriterion.SERVICE_UUID) { result ->
-            viewModelScope.launch {
-                val event = when (result) {
-                    is PhantomAdvertiser.Result.Started -> {
-                        _state.value = _state.value.copy(advertisedName = result.advertisedName)
-                        PhantomEvent.AdvertisingStarted(
-                            SystemClock.elapsedRealtime(),
-                            result.advertisedName,
-                            KillCriterion.SERVICE_UUID,
-                        )
-                    }
-
-                    is PhantomAdvertiser.Result.Failed -> PhantomEvent.AdvertisingFailed(
-                        SystemClock.elapsedRealtime(),
-                        result.errorCode,
-                        result.explanation,
-                    )
-                }
-                append(event.render())
-            }
-        }
-    }
-
-    private fun observeServer() {
+    private fun observe(session: PhantomSession) {
         collectJob = viewModelScope.launch {
             launch {
-                server.events.collect { event ->
-                    // The replay buffer survives a stop/start cycle, so events from the previous run
-                    // would otherwise repopulate a log the user just watched being cleared.
-                    if (event.atMillis < startedAt) return@collect
-
+                session.events.collect { event ->
                     append(event.render())
-                    if (event is PhantomEvent.NotificationSent) {
-                        _state.value = _state.value.copy(
+                    when (event) {
+                        is PhantomEvent.NotificationSent -> _state.value = _state.value.copy(
                             notificationsAccepted = _state.value.notificationsAccepted + 1
                         )
+
+                        is PhantomEvent.AdvertisingStarted -> _state.value = _state.value.copy(
+                            advertisedName = event.advertisedName
+                        )
+
+                        else -> Unit
                     }
                 }
             }
-            launch {
-                server.connectedCount.collect { _state.value = _state.value.copy(connected = it) }
-            }
-            launch {
-                server.subscriberCount.collect { _state.value = _state.value.copy(subscribers = it) }
-            }
-        }
-    }
-
-    // A counter rather than a constant so a dropped notification shows up on the central as a gap.
-    private fun startTicking() {
-        tickJob = viewModelScope.launch {
-            while (isActive) {
-                delay(KillCriterion.TICK_MS)
-                if (_state.value.subscribers > 0) {
-                    server.notifySubscribers(
-                        KillCriterion.COUNTER_UUID,
-                        KillCriterion.encodeCounterLe(counter++),
-                    )
-                }
-            }
+            launch { session.connectedCount.collect { _state.value = _state.value.copy(connected = it) } }
+            launch { session.subscriberCount.collect { _state.value = _state.value.copy(subscribers = it) } }
         }
     }
 

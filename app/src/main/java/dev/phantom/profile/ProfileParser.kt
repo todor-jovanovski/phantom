@@ -14,9 +14,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
 
-// Parsing is hand-written over the JSON tree rather than generated from annotated classes so that every
-// rejection carries the path to the value that caused it. A profile that fails to load has to say which
-// line to edit, and that breakdown is the feature.
+// Hand-written over the JSON tree rather than generated from annotated classes, because a generated
+// deserialiser reports a byte offset and this has to report which line of the profile to edit.
 object ProfileParser {
 
     fun parse(text: String): ParseResult {
@@ -137,7 +136,7 @@ private class Reader {
         val parsed = elements.mapIndexedNotNull { index, element -> readCharacteristic(field.at(index, element)) }
 
         // Android keeps only the first of a repeated UUID and reports nothing, so the duplicate would be
-        // accepted here and then silently never served.
+        // accepted and then silently never served.
         parsed.groupBy { it.spec.uuid }
             .filterValues { it.size > 1 }
             .forEach { (uuid, group) ->
@@ -258,14 +257,47 @@ private class Reader {
     }
 
     private fun readGenerator(fields: Fields): BehaviourSpec? {
-        val shape = fields.required("shape")?.let { token(it, Shape.entries, Shape::token) }
+        val shape = fields.required("shape")?.let { readShape(it, fields) }
         val encoding = fields.required("encoding")?.let { token(it, Encoding.entries, Encoding::token) }
-        val periodMs = fields.required("periodMs")?.let { positiveLong(it) }
-        val amplitude = fields.required("amplitude")?.let { double(it) }
+        val stepMs = fields.required("stepMs")?.let { positiveLong(it) }
+        val amplitudeField = fields.required("amplitude")
+        val amplitude = amplitudeField?.let { field ->
+            double(field)?.also { if (it <= 0) reject(field.pointer, "must be positive, was $it") }?.takeIf { it > 0 }
+        }
         val offset = fields.optional("offset")?.let { double(it) } ?: 0.0
 
-        if (shape == null || encoding == null || periodMs == null || amplitude == null) return null
-        return BehaviourSpec.Generator(shape, encoding, periodMs, amplitude, offset)
+        if (shape == null || encoding == null || stepMs == null || amplitude == null) return null
+
+        val generator = BehaviourSpec.Generator(shape, encoding, stepMs, amplitude, offset)
+        val representable = encoding.representable
+        val reachable = generator.reachableRange
+        if (representable != null && (reachable.start < representable.start ||
+                reachable.endInclusive > representable.endInclusive)
+        ) {
+            reject(
+                amplitudeField.pointer,
+                "a ${shape.token} of amplitude $amplitude at offset $offset reaches " +
+                    "${reachable.start}..${reachable.endInclusive}, which does not fit ${encoding.token} " +
+                    "(${representable.start}..${representable.endInclusive})",
+            )
+            return null
+        }
+        return generator
+    }
+
+    // Each shape reads only the keys it uses, which leaves `periodMs` on a counter unread and lets the
+    // unknown-key check reject it.
+    private fun readShape(field: Field, fields: Fields): Shape? = when (val token = string(field)) {
+        null -> null
+        "sine" -> fields.required("periodMs")?.let { positiveLong(it) }?.let { Shape.Sine(it) }
+        "sawtooth" -> fields.required("periodMs")?.let { positiveLong(it) }?.let { Shape.Sawtooth(it) }
+        "random" -> Shape.Random(fields.optional("seed")?.let { long(it) } ?: Shape.Random.DEFAULT_SEED)
+        "counter" -> Shape.Counter
+
+        else -> {
+            reject(field.pointer, unknownToken(token, listOf("sine", "sawtooth", "random", "counter")))
+            null
+        }
     }
 
     private fun readEcho(fields: Fields): BehaviourSpec? {
@@ -287,8 +319,7 @@ private class Reader {
 
         if (frames.isNullOrEmpty()) return null
 
-        // Timing fidelity is the whole point of a replay fixture, so frames that would play back in a
-        // different order than they were captured are rejected rather than sorted.
+        // Rejected rather than sorted: quietly reordering would make the fixture claim a timing it never saw.
         frames.zipWithNext().forEachIndexed { index, (earlier, later) ->
             if (later.atMs < earlier.atMs) {
                 reject(
@@ -449,8 +480,7 @@ private class Reader {
         fun at(index: Int, element: JsonElement) = Field("$pointer[$index]", element)
     }
 
-    // Every key read is recorded so `rejectUnknown` can catch what is left over. A typo that is silently
-    // ignored is the failure a committed-profile tool exists to prevent.
+    // Recording every key read is what lets `rejectUnknown` catch a typo instead of ignoring it.
     private inner class Fields(val pointer: String, private val obj: JsonObject) {
 
         private val read = mutableSetOf<String>()
