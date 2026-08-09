@@ -76,12 +76,13 @@ A profile describes the advertisement and the GATT tree.
 
 ```jsonc
 {
-  "name": "AcmeSensor",
+  "name": "acme-sensor",           // identifies the profile; never advertised
   "advertise": {
     "serviceUuids": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"],
+    "localName": "AcmeSensor",     // opt-in: renames the adapter, restored on stop
     "includeName": false,          // a 128-bit UUID costs 18 of the 31 advertising bytes
     "includeTxPower": false,
-    "intervalMs": 100,
+    "intervalMs": 100,             // mapped to the nearest of Android's three advertise modes
     "connectable": true,
     "manufacturerData": { "id": 65535, "hex": "0102ff" },
     "scanResponse": { "includeName": true }   // its own 31-byte budget
@@ -139,9 +140,18 @@ Each characteristic takes its value from one of five behaviours.
 | `echo` | writes to this characteristic reappear on another one after an optional delay |
 | `replay` | plays back a recorded capture with its original timing |
 
+Android has no per-advertisement local name, so `localName` renames the phone's Bluetooth identity for the
+run.
+It is opt-in for that reason, and the previous name is written to disk before the change and restored when
+Phantom stops, including after a crash.
+Leave it out and the advertisement carries whatever the phone is already called.
+
 Profiles are validated before advertising starts, including against the 31-byte advertising budget.
 An over-budget profile is rejected with a field-by-field breakdown instead of an
 `ADVERTISE_FAILED_DATA_TOO_LARGE` from the stack later on.
+The budget depends on the phone: `includeName` costs two bytes plus the length of the device's name, so a
+profile that fits on a `Pixel` can overflow on a `Galaxy S21 Ultra 5G`, and the rejection says which device
+it measured.
 
 ## Fault injection
 

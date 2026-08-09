@@ -1,0 +1,35 @@
+{
+  "name": "nordic-uart",
+  "advertise": {
+    "serviceUuids": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"],
+    "includeName": false,
+    "connectable": true,
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+      "primary": true,
+      "characteristics": [
+        {
+          "uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+          "name": "tx",
+          "properties": ["notify"]
+        },
+        {
+          "uuid": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+          "name": "rx",
+          "properties": ["write", "writeNoResponse"],
+          "behaviour": {
+            "type": "echo",
+            "toCharacteristic": "tx",
+            "delayMs": 20
+          }
+        }
+      ]
+    }
+  ]
+}

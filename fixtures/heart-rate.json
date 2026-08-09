@@ -1,0 +1,38 @@
+{
+  "name": "heart-rate",
+  "advertise": {
+    "serviceUuids": ["180d"],
+    "includeName": true,
+    "connectable": true,
+    "intervalMs": 100
+  },
+  "services": [
+    {
+      "uuid": "180d",
+      "primary": true,
+      "characteristics": [
+        {
+          "uuid": "2a37",
+          "name": "heartRate",
+          "properties": ["notify"],
+          "behaviour": {
+            "type": "sequence",
+            "values": ["0042", "0045", "0048", "0046", "0043"],
+            "stepMs": 1000,
+            "loop": true
+          }
+        },
+        {
+          "uuid": "2a38",
+          "name": "bodySensorLocation",
+          "properties": ["read"],
+          "permissions": ["read"],
+          "behaviour": {
+            "type": "static",
+            "hex": "01"
+          }
+        }
+      ]
+    }
+  ]
+}

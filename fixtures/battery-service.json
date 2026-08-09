@@ -1,0 +1,29 @@
+{
+  "name": "battery-service",
+  "advertise": {
+    "serviceUuids": ["0000180f-0000-1000-8000-00805f9b34fb"],
+    "includeName": true,
+    "connectable": true,
+    "intervalMs": 250
+  },
+  "services": [
+    {
+      "uuid": "0000180f-0000-1000-8000-00805f9b34fb",
+      "primary": true,
+      "characteristics": [
+        {
+          "uuid": "00002a19-0000-1000-8000-00805f9b34fb",
+          "name": "battery",
+          "properties": ["read", "notify"],
+          "permissions": ["read"],
+          "behaviour": {
+            "type": "sequence",
+            "values": ["64", "3f", "3e", "02"],
+            "stepMs": 30000,
+            "loop": false
+          }
+        }
+      ]
+    }
+  ]
+}
