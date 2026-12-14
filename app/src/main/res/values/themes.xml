@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Platform parent, so the app pulls in no XML theming dependency. Compose owns the look. -->
-    <style name="Theme.Phantom" parent="android:Theme.Material.Light.NoActionBar" />
-</resources>

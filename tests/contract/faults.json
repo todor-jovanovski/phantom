@@ -1,0 +1,16 @@
+{
+  "errorResponse": {"type": "errorResponse", "on": "read", "status": 128, "characteristic": "value", "every": 2},
+  "slowResponse": {"type": "slowResponse", "on": "write", "delayMs": 1500, "every": 1},
+  "noResponse": {"type": "noResponse", "on": "read", "every": 1},
+  "disconnectAfterWrite": {"type": "disconnectAfterWrite", "count": 3, "characteristic": "rx", "reason": 19},
+  "disconnect": {"type": "disconnect", "afterMs": 10000, "reason": 21},
+  "linkLoss": {"type": "linkLoss", "afterMs": 5000, "durationMs": 10000},
+  "refuseConnection": {"type": "refuseConnection", "reason": 19},
+  "stopNotifying": {"type": "stopNotifying", "characteristic": "value", "afterMs": 30000},
+  "dropNotifications": {"type": "dropNotifications", "characteristic": "value", "every": 3},
+  "duplicateNotifications": {"type": "duplicateNotifications", "characteristic": "value", "every": 1},
+  "truncateNotifications": {"type": "truncateNotifications", "characteristic": "value", "toBytes": 1, "every": 4},
+  "garbageNotifications": {"type": "garbageNotifications", "characteristic": "value", "every": 5, "seed": 7},
+  "requestMtu": {"type": "requestMtu", "mtu": 185, "delayMs": 0},
+  "requestConnectionParameters": {"type": "requestConnectionParameters", "intervalMs": 7.5, "latency": 4, "timeoutMs": 6000, "delayMs": 500}
+}
