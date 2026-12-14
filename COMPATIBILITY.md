@@ -13,7 +13,10 @@ Rows from other API levels, and from real phones once the dongle path in [ROADMA
 
 ## Results
 
-### API 35, emulator (`sdk_gphone64_arm64`, emulator 36.6, netsim)
+### API 35, emulator
+
+Measured on `sdk_gphone64_arm64` with emulator 36.6 on macOS, and again by CI on `sdk_gphone64_x86_64` with emulator 37.3 on Linux.
+Every row came out the same on both, apart from durations a few milliseconds apart.
 
 | Fault | What the app saw |
 |---|---|
