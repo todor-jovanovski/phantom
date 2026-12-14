@@ -22,4 +22,10 @@ adb logcat -c
 status=0
 ./gradlew -p e2e/android connectedDebugAndroidTest --console=plain || status=$?
 adb logcat -d -s PhantomCompat:I | sed -n 's/.*PhantomCompat: //p'
+
+# A fault can pass its test while the peripheral logs an error behind it, so the log is part of the result.
+if grep -q " ERROR " build/phantom-e2e.log; then
+  echo "phantom logged errors during the suite; see build/phantom-e2e.log" >&2
+  status=1
+fi
 exit $status

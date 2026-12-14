@@ -266,8 +266,11 @@ class Peripheral:
         if connection is not self._connection:
             return
         self._events.emit(self.id, "disconnected", reason=reason)
+        # Cancelled on the next turn of the loop: a task may be inside Bumble's own disconnect(), awaiting a
+        # future that Bumble's listener for this same event has yet to resolve.
+        loop = asyncio.get_running_loop()
         for task in [*self._behaviours.values(), *self._connection_tasks]:
-            task.cancel()
+            loop.call_soon(task.cancel)
         self._behaviours.clear()
         self._connection_tasks.clear()
         self._subscriptions.clear()
