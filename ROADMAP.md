@@ -1,108 +1,58 @@
 # Roadmap
 
-What runs today, what comes next, and in what order.
-[README.md](README.md) describes Phantom as designed; this file records how much of it exists.
+What runs today, what does not yet, and in what order the rest comes.
 
 ## Current state
 
-Milestone 0 is met.
-On one pair of phones, a custom 128-bit service advertised from phone A was discovered and connected to
-from phone B, and a counter notifying every 500 ms arrived there.
-`addService` serialisation, CCCD creation and MTU clamping have been observed working on a real link rather
-than only implemented to the documented behaviour.
-One device pair is not a compatibility claim: [COMPATIBILITY.md](COMPATIBILITY.md) is still empty, and the
-Samsung-versus-Pixel question below is still open.
+Phantom serves profiles from Bumble, on the Android emulator's netsim radio or any Bumble transport.
+It started as an Android app that turned a phone into the peripheral, and moved off it once the emulator gained a simulated radio that Bumble can join.
+On a phone, Android's peripheral API could not produce the failures that matter most: a peripheral cannot start the MTU exchange, ask for connection parameters, or make a link fail as a lost one does, and `cancelConnection` often does not drop a link the central opened.
+Bumble owns the whole host stack, so every fault in the README is real at the link and ATT layers.
 
-`profile/` parses a committed JSON profile into an advertising spec, a `PeripheralSpec` and one behaviour
-per characteristic, rejecting a bad profile with every fault reported at once against a JSON path.
-The advertising budget calculator measures both payloads byte by byte, including the base-UUID compression
-the stack applies before transmitting, and refuses an over-budget profile before the stack can answer with
-error code `1`.
+What exists and is tested:
 
-`behaviour/` runs all five value sources.
-A behaviour starts when a central subscribes and resets when the last one drops, and every wake-up is
-computed from a fixed origin rather than by chaining relative delays, so a replay keeps the timing it was
-captured with.
-The whole path is wired: the app picks a profile bundled from `fixtures/`, drives the advertiser and the
-GATT server from it, serves writes, and optionally borrows the adapter's name for the run.
+- The profile format and its parser, which reports every problem at once against a JSON path, including the 31-byte advertising budget measured from the bytes that go on the air.
+- The five behaviours, scheduled from the subscription with absolute deadlines so a replay keeps its timing.
+- Fourteen faults, as rules in a profile or armed at runtime, and the immediate actions of the control surface.
+- The control surface, JSON lines over TCP, with an event log that tests read from a cursor.
+- `dev.phantom:client`, the Kotlin client, with a build guard against Android dependencies.
+- 39 fixtures across SIG services, vendor pseudo-standards and misbehaving devices.
+- Record mode, writing a replay profile from a capture.
+- Several devices served from one process, each its own netsim device.
 
-`./gradlew test` covers `profile/` and `behaviour/` at 95 tests, including the behaviour timing under
-virtual time.
+How it is tested:
 
-There is no fault layer, control surface or client library.
-Long writes are refused rather than assembled.
-`fixtures/` holds four profiles against an eventual thirty.
+- `uv run pytest` runs the peripheral and a Bumble central on an in-process link, covering every fault, behaviour and fixture over real ATT exchanges.
+- `./gradlew :client:test` covers the client, and both suites read one contract file of fault JSON.
+- `e2e/run.sh` runs an instrumented suite on the emulator that exercises each fault through Android's own Bluetooth stack; its observations fill [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Milestone 0: peripheral mode - met
+## Not done
 
-Everything else depended on this, so nothing else was built until it was answered.
-The procedure below is kept so the result can be reproduced on another pair of devices.
+1. **Real phones over a dongle.**
+   `--transport usb:0` should serve a profile to a real phone through a USB controller Bumble supports, but no test here has run it.
+   It needs a dongle on a bench, and then the end-to-end suite run on a Pixel and a Samsung, whose stacks are known to differ.
+2. **Record mode against third-party hardware.**
+   It is tested against Phantom's own peripherals only.
+3. **Publishing the client.**
+   `dev.phantom:client` is consumed as a composite build until it is published to a Maven repository.
+4. **Publishing the Python package** to PyPI, so `pip install phantom-ble` works without a Git URL.
+5. **More of the compatibility table**: other emulator API levels, and real phones once the dongle path is verified.
+6. **Linking a central to several peripherals in a test.**
+   Several devices can be served already; the suite does not yet exercise an app connected to more than one.
 
-```bash
-./gradlew :app:installDebug     # phone A, the peripheral
-```
+## Decided against
 
-On phone A, grant the Bluetooth permissions, pick the **kill-criterion** profile, tap **Start advertising**,
-and watch the event log.
-That profile is what the hard-coded milestone-0 code became: the same service, the same characteristic, and a
-`counter` generator at `int32le` every 500 ms, which is the same four bytes on the wire.
-
-On phone B, open nRF Connect for Mobile or another central, scan for the phone's Bluetooth name, connect,
-find service `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, and enable notifications on characteristic
-`6e400003-b5a3-f393-e0a9-e50e24dcca9e`.
-A counter should tick every 500 ms.
-
-The milestone is met when the bytes arrive on phone B.
-Phone A's counter only reports that the local stack accepted a payload for transmission, which is not the
-same thing, so the app does not report success on its own.
-
-Advertising and connection-parameter behaviour differ enough between vendor stacks that a pass on one phone
-does not predict the next, so this is still worth running on a Samsung and a Pixel.
-
-## Then, in order
-
-1. `fault/`: decorators over a value source plus connection lifecycle hooks, covering the ten faults listed
-   in the README.
-   A value source is a `Flow<Bytes>`, so five of the ten are a single operator over it and the other five
-   are lifecycle hooks, which is the split DECISIONS #1 predicts.
-2. Long writes: the prepare/execute fragment queue.
-   They are refused explicitly today, which is honest but is a peripheral behaviour an app under test may
-   legitimately expect.
-3. Foreground service: advertising stops unreliably once the process is backgrounded, so the GATT server and
-   advertiser have to move into one.
-   `ui/PhantomSession.kt` already owns them, so this moves where it is constructed rather than restructuring
-   it.
-   Needed before anything drives Phantom from CI with the screen off.
-4. `control/`: the broadcast receiver and the embedded HTTP surface, including the event stream.
-   Commands and routes are addressed per device (`/device/{id}/…`) from the start, even though a single
-   device is supported, because retrofitting addressing changes the command type, the routes, the event
-   stream and every client signature at once.
-5. `client/`: the Kotlin/JVM client library, talking to the device over `adb forward`.
-   It must not acquire an Android dependency, which is worth enforcing in the build rather than by
-   convention.
-6. `fixtures/`: around thirty committed profiles, including the misbehaving set.
-   Four exist, and every one is parsed and budget-checked by `./gradlew test`.
-7. `selftest`: the device probe that emits a [COMPATIBILITY.md](COMPATIBILITY.md) row.
-   Its measured maximum advertising payload feeds the budget calculator, which already takes the limit as a
-   parameter rather than assuming 31.
-8. Record mode: central-side capture that writes a `replay` profile, with a drift report.
-
-## Answered
-
-- **Advertised device name**, which blocked the profile schema.
-  Android has no per-advertisement local name, so the profile's top-level `name` became an identifier that
-  never reaches the radio, and an opt-in `advertise.localName` renames the adapter instead.
-  The original name is persisted before the change and restored on stop or on next launch, so a crash
-  mid-run leaves the phone renamed only until Phantom is opened again.
-  Carrying the name in manufacturer data was rejected: a central renders the Complete Local Name AD type,
-  not manufacturer bytes, so it would not have solved the scan-by-name case at all.
+- **A general scripting behaviour.**
+  The five behaviours and the fault rules are declarative on purpose; a fixture that provably cannot be expressed with them is the evidence that would change this.
+- **A GUI profile editor.**
+  The profile is the committed file, reviewed like code.
+- **Pairing and bonding simulation.**
+  `errorResponse` with `0x05` covers how an app handles a refusal.
 
 ## Open questions
 
-- **Toolchain currency.**
-  The build pins AGP 8.7.3, Kotlin 2.0.21, Gradle 8.9 and compileSdk 35, chosen as a known-good combination
-  rather than a current one.
-  AGP 9 has breaking changes, so this is worth doing between slices rather than during one, and before the
-  repository takes outside contributions.
 - **License.**
   Not chosen.
+- **Timing fidelity under netsim.**
+  netsim ends a lost link after about 3 s regardless of the negotiated supervision timeout, and notification delivery jitters.
+  Whether that matters for the apps people test is worth learning from use before working around it.
