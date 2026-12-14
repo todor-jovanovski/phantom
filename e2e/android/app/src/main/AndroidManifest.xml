@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Without neverForLocation, as a beacon app must declare: Android filters beacons out of the scan
+         results of apps that promise not to derive location from them. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android 12 and later grant fine location only to an app that also asks for coarse. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The suite has no activity, so it scans from the background, where location needs its own grant. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Instrumented tests run in this app's process, so reaching phantom's control port needs it here. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application android:label="Phantom e2e" />
+</manifest>

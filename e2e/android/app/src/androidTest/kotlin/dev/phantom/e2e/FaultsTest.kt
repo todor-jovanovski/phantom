@@ -1,0 +1,285 @@
+package dev.phantom.e2e
+
+import android.Manifest
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanResult
+import android.os.Build
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import dev.phantom.client.Fault
+import dev.phantom.client.Operation
+import dev.phantom.client.Phantom
+import dev.phantom.client.PhantomDevice
+import org.junit.After
+import org.junit.AfterClass
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * The app's side of every fault: each test makes Phantom misbehave and checks what Android reports to an
+ * app, over the emulator's real Bluetooth stack. Needs `phantom run` serving e2e.json, small-mtu.json and
+ * ibeacon.json; see e2e/README.md.
+ */
+@RunWith(AndroidJUnit4::class)
+class FaultsTest {
+    @get:Rule
+    val permissions: GrantPermissionRule =
+        GrantPermissionRule.grant(
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        )
+
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val sessions = mutableListOf<GattSession>()
+    private lateinit var e2e: PhantomDevice
+
+    companion object {
+        private val phantom by lazy { Phantom.connectFromEmulator(timeout = 30.seconds) }
+        private var scanned: Map<String, ScanResult> = emptyMap()
+        private val observations = sortedMapOf<String, String>()
+
+        @AfterClass
+        @JvmStatic
+        fun report() {
+            val platform = "API ${Build.VERSION.SDK_INT} ${Build.MODEL}"
+            observations.forEach { (fault, saw) -> Log.i("PhantomCompat", "| $platform | $fault | $saw |") }
+            phantom.close()
+        }
+    }
+
+    @Before
+    fun setUp() {
+        phantom.reset()
+        e2e = phantom.device("e2e")
+        if (scanned.isEmpty()) {
+            val ids = phantom.devices().associate { it.address.uppercase() to it.id }
+            scanned = scanFor(context, ids.keys).mapKeys { (address, _) -> ids.getValue(address) }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        val mark = phantom.cursor()
+        val connected = phantom.devices().filter { it.connected }.map { it.id }
+        sessions.forEach { it.close() }
+        phantom.reset()
+        connected.forEach { phantom.device(it).awaitDisconnected(since = mark, timeout = 10.seconds) }
+    }
+
+    private fun connect(id: String = "e2e", service: java.util.UUID = SERVICE): GattSession {
+        val session = GattSession(context, scanned.getValue(id).device)
+        sessions += session
+        session.awaitConnected()
+        session.discover(service)
+        return session
+    }
+
+    private fun observe(fault: String, saw: String) {
+        observations[fault] = saw
+    }
+
+    @Test
+    fun aReadReturnsTheBehavioursValueAndThePeripheralSeesIt() {
+        val mark = phantom.cursor()
+        val session = connect()
+        assertTrue(session.read(session.characteristic(SERVICE, VALUE)))
+        val read = session.await(GattEvent.Read::class, 5_000)
+        assertEquals(BluetoothGatt.GATT_SUCCESS, read.status)
+        assertEquals(4, read.value.size)
+        e2e.awaitEvent("read", since = mark) { it.characteristic == "value" }
+    }
+
+    @Test
+    fun anErrorResponseReachesTheAppAsItsStatus() {
+        e2e.arm(Fault.ErrorResponse(Operation.READ, 0x80, "value"))
+        e2e.arm(Fault.ErrorResponse(Operation.WRITE, 0x03, "value"))
+        val session = connect()
+        val value = session.characteristic(SERVICE, VALUE)
+        session.read(value)
+        val read = session.await(GattEvent.Read::class, 5_000).status
+        session.write(value, byteArrayOf(1))
+        val write = session.await(GattEvent.Write::class, 5_000).status
+        observe("errorResponse 0x80 on read, 0x03 on write", "onCharacteristicRead status $read, onCharacteristicWrite status $write")
+        assertEquals(0x80, read)
+        assertEquals(BluetoothGatt.GATT_WRITE_NOT_PERMITTED, write)
+    }
+
+    @Test
+    fun aSlowResponseArrivesAfterItsDelay() {
+        e2e.arm(Fault.SlowResponse(Operation.READ, 2.seconds))
+        val session = connect()
+        val start = now()
+        session.read(session.characteristic(SERVICE, VALUE))
+        val read = session.await(GattEvent.Read::class, 10_000)
+        val elapsed = read.atMs - start
+        observe("slowResponse 2 s on read", "onCharacteristicRead status ${read.status} after $elapsed ms")
+        assertEquals(BluetoothGatt.GATT_SUCCESS, read.status)
+        assertTrue("took $elapsed ms", elapsed in 2_000..3_000)
+    }
+
+    @Test
+    fun aRequestThatIsNeverAnsweredHitsAndroidsAttTimeout() {
+        e2e.arm(Fault.NoResponse(Operation.READ, "value"))
+        val session = connect()
+        val start = now()
+        session.read(session.characteristic(SERVICE, VALUE))
+        val state = session.await(GattEvent.ConnectionState::class, 45_000)
+        val read = session.drain(GattEvent.Read::class).map { it.status }
+        observe("noResponse on read", "read fails with $read; disconnected with status ${state.status} after ${state.atMs - start} ms")
+        assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
+        assertTrue(state.atMs - start in 29_000..35_000)
+    }
+
+    @Test
+    fun aPeripheralDisconnectIsReportedWithItsReason() {
+        val session = connect()
+        e2e.disconnect()
+        val state = session.await(GattEvent.ConnectionState::class, 5_000)
+        observe("disconnect 0x13 (action)", "onConnectionStateChange status ${state.status}")
+        assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
+        assertEquals(0x13, state.status)
+    }
+
+    @Test
+    fun disconnectAfterWriteDropsTheLinkBeforeTheResponse() {
+        e2e.arm(Fault.DisconnectAfterWrite(2, "value"))
+        val mark = phantom.cursor()
+        val session = connect()
+        val value = session.characteristic(SERVICE, VALUE)
+        session.write(value, byteArrayOf(1))
+        assertEquals(BluetoothGatt.GATT_SUCCESS, session.await(GattEvent.Write::class, 5_000).status)
+        session.write(value, byteArrayOf(2))
+        val state = session.await(GattEvent.ConnectionState::class, 10_000)
+        val writes = session.drain(GattEvent.Write::class).map { it.status }
+        observe("disconnectAfterWrite 2", "second write callbacks $writes; disconnected with status ${state.status}")
+        assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
+        assertArrayEquals(byteArrayOf(2), e2e.awaitEvent("write", mark) { it.value?.contentEquals(byteArrayOf(2)) == true }.value)
+    }
+
+    @Test
+    fun aLinkLossIsASupervisionTimeoutAndThePeripheralComesBack() {
+        val session = connect()
+        val start = now()
+        e2e.linkLoss(4.seconds)
+        val state = session.await(GattEvent.ConnectionState::class, 20_000)
+        observe("linkLoss (netsim radio off)", "onConnectionStateChange status ${state.status} after ${state.atMs - start} ms")
+        assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
+        assertEquals(0x08, state.status)
+
+        val again = GattSession(context, scanned.getValue("e2e").device)
+        sessions += again
+        assertEquals(BluetoothProfile.STATE_CONNECTED, again.await(GattEvent.ConnectionState::class, 30_000).newState)
+    }
+
+    @Test
+    fun aRefusedConnectionEndsStraightAway() {
+        e2e.arm(Fault.RefuseConnection())
+        val session = GattSession(context, scanned.getValue("e2e").device)
+        sessions += session
+        val states = mutableListOf<GattEvent.ConnectionState>()
+        do {
+            states += session.await(GattEvent.ConnectionState::class, 10_000)
+        } while (states.last().newState != BluetoothProfile.STATE_DISCONNECTED)
+        observe("refuseConnection", states.joinToString(", ") { "state ${it.newState} status ${it.status}" })
+    }
+
+    @Test
+    fun notificationsStopAfterTheirCountWithoutDisconnecting() {
+        e2e.arm(Fault.StopNotifying("value", afterCount = 5))
+        val session = connect()
+        session.subscribe(session.characteristic(SERVICE, VALUE))
+        Thread.sleep(1_500)
+        val received = session.drain(GattEvent.Notification::class)
+        observe("stopNotifying after 5", "${received.size} notifications, link still up")
+        assertEquals(5, received.size)
+        assertTrue(phantom.devices().single { it.id == "e2e" }.connected)
+    }
+
+    @Test
+    fun droppedAndDuplicatedNotificationsReachTheAppAsSuch() {
+        e2e.arm(Fault.DropNotifications("value", every = 2))
+        e2e.arm(Fault.DuplicateNotifications("value", every = 1))
+        val session = connect()
+        session.subscribe(session.characteristic(SERVICE, VALUE))
+        Thread.sleep(1_200)
+        val counters = session.drain(GattEvent.Notification::class).map { counter(it.value) }
+        observe("dropNotifications every 2 + duplicateNotifications", "counters $counters")
+        assertTrue(counters.size >= 6)
+        assertEquals(counters.chunked(2).map { it.first() }, counters.chunked(2).map { it.last() })
+        assertTrue(counters.distinct().zipWithNext().all { (a, b) -> b - a == 2 })
+    }
+
+    @Test
+    fun aPeripheralStartedMtuExchangePreemptsTheApps() {
+        val session = connect()
+        assertEquals(100, e2e.requestMtu(100))
+        Thread.sleep(300)
+        val unprompted = session.drain(GattEvent.MtuChanged::class)
+        session.requestMtu(247)
+        val changed = session.await(GattEvent.MtuChanged::class, 5_000)
+        observe("requestMtu 100 from the peripheral", "no callback until the app asks ($unprompted); requestMtu(247) then reports ${changed.mtu}")
+        assertEquals(100, changed.mtu)
+    }
+
+    @Test
+    fun requestedConnectionParametersReachTheApp() {
+        val session = connect()
+        e2e.requestConnectionParameters(50.milliseconds, 4, 6.seconds)
+        val updated = session.await(GattEvent.ConnectionUpdated::class, 5_000)
+        observe("requestConnectionParameters 50 ms, 4, 6 s", "onConnectionUpdated(${updated.interval}, ${updated.latency}, ${updated.timeout})")
+        assertEquals(40, updated.interval)
+        assertEquals(4, updated.latency)
+        assertEquals(600, updated.timeout)
+    }
+
+    @Test
+    fun aWriteIsEchoedAndThePeripheralRecordsIt() {
+        val mark = phantom.cursor()
+        val session = connect()
+        session.subscribe(session.characteristic(SERVICE, TX))
+        session.write(session.characteristic(SERVICE, RX), byteArrayOf(0xab.toByte(), 0xcd.toByte()))
+        val echoed = session.await(GattEvent.Notification::class, 5_000)
+        assertEquals(TX, echoed.characteristic)
+        assertArrayEquals(byteArrayOf(0xab.toByte(), 0xcd.toByte()), echoed.value)
+        assertArrayEquals(byteArrayOf(0xab.toByte(), 0xcd.toByte()), e2e.awaitWrite("rx", since = mark))
+    }
+
+    @Test
+    fun aSmallMtuCapsTheExchangeAndTruncatesNotifications() {
+        val session = connect("small-mtu", NUS)
+        session.requestMtu(517)
+        val changed = session.await(GattEvent.MtuChanged::class, 5_000)
+        session.subscribe(session.characteristic(NUS, NUS_TX))
+        val notification = session.await(GattEvent.Notification::class, 5_000)
+        observe("maxMtu 23 (small-mtu fixture)", "requestMtu(517) reports ${changed.mtu}; a 100-byte value arrives as ${notification.value.size} bytes")
+        assertEquals(23, changed.mtu)
+        assertEquals(20, notification.value.size)
+    }
+
+    @Test
+    fun aBeaconIsSeenAndIsNotConnectable() {
+        val beacon = scanned.getValue("ibeacon")
+        val data = beacon.scanRecord!!.getManufacturerSpecificData(0x004C)!!
+        observe("non-connectable advertising (ibeacon fixture)", "ScanResult.isConnectable ${beacon.isConnectable}")
+        assertFalse(beacon.isConnectable)
+        assertArrayEquals(byteArrayOf(0x02, 0x15), data.copyOfRange(0, 2))
+    }
+
+    private fun counter(value: ByteArray): Int = ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN).int
+}

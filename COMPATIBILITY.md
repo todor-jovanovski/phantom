@@ -1,42 +1,45 @@
 # Compatibility
 
-BLE peripheral mode on Android is not universal, and the stacks that do support it disagree with each
-other more than the documentation admits. This table records what real devices actually do.
+What an Android app is told when a peripheral misbehaves, by Android version and device.
 
-The table is empty because `phantom selftest` is not built yet (see [ROADMAP.md](ROADMAP.md)). Once it is,
-running it on your phone and opening a PR with the row it prints is the single most useful contribution you
-can make to this repo.
+Phantom produces each fault at the link or ATT layer; the Bluetooth stack on the phone decides which callback and status code the app sees.
+Those answers are what an app's error handling is written against, and they are rarely documented, so this table records them as measured.
 
-## How to add your device
+## How the rows are made
 
-```bash
-adb shell am broadcast -a dev.phantom.SELFTEST
-adb logcat -s PhantomSelfTest:I    # prints a markdown row, ready to paste
-```
-
-The self-test takes about a minute, needs a second phone or any BLE central for the connection probes, and
-does not require root.
+[e2e/run.sh](e2e/run.sh) runs the instrumented suite in [e2e/android](e2e/android) against a booted emulator.
+Each test makes Phantom misbehave, checks what the app received, and prints a row.
+Rows from other API levels, and from real phones once the dongle path in [ROADMAP.md](ROADMAP.md) is verified, are the most useful contribution to this repository.
 
 ## Results
 
-| Device | Android / build | Chipset | Advertiser | Max adv payload | Extended adv | `addService` serialised? | MTU ceiling | Max centrals | Interval honoured |
-|---|---|---|---|---|---|---|---|---|---|
-| _no rows yet_ | | | | | | | | | |
+### API 35, emulator (`sdk_gphone64_arm64`, emulator 36.6, netsim)
 
-## Column meanings
-
-| Column | What is being probed |
+| Fault | What the app saw |
 |---|---|
-| **Advertiser** | Does `BluetoothAdapter.getBluetoothLeAdvertiser()` return non-null? On some chipsets it does not, and there is no peripheral mode at all. |
-| **Max adv payload** | The largest advertising data the stack accepts before `ADVERTISE_FAILED_DATA_TOO_LARGE` (error code `1`). Nominally 31 bytes. Measured by binary search, because the nominal figure is not always the real one. |
-| **Extended adv** | Whether `isLeExtendedAdvertisingSupported()` reports true *and* an extended advertising set actually starts. |
-| **`addService` serialised?** | Whether calling `addService()` twice without waiting for `onServiceAdded` silently drops the second service. Expected: yes on every device, but this is the most commonly hit and worst-documented failure in the API, so it is worth having on record. |
-| **MTU ceiling** | The largest MTU the stack will agree to when a central requests 517. |
-| **Max centrals** | How many simultaneous connections the GATT server accepts before refusing. |
-| **Interval honoured** | Whether the requested advertising interval matches the observed one, measured from a second device. Several stacks quietly clamp it. |
+| `errorResponse` `0x80` on read, `0x03` on write | `onCharacteristicRead` status 128; `onCharacteristicWrite` status 3 (`GATT_WRITE_NOT_PERMITTED`) |
+| `slowResponse` 2 s on read | `onCharacteristicRead` status 0 after 2011 ms |
+| `noResponse` on read | Nothing for 30 s, then the read fails with 133 and the link drops with status 22 after 30007 ms |
+| `disconnect` with `0x13` | `onConnectionStateChange` status 19 |
+| `disconnectAfterWrite` 2 | The second write's callback reports 133, then `onConnectionStateChange` status 19 |
+| `linkLoss` (radio off) | `onConnectionStateChange` status 8 after 2982 ms; the device is connectable again once the radio returns |
+| `refuseConnection` | No connected state at all: one `onConnectionStateChange` with state 0 and status 133 |
+| `stopNotifying` after 5 | Exactly 5 notifications; the link stays up |
+| `dropNotifications` every 2, then `duplicateNotifications` | Counters `0, 0, 2, 2, 4, 4, ...`: every other value lost and each survivor delivered twice |
+| `requestMtu` 100 from the peripheral | No callback when it happens; the app's later `requestMtu(247)` reports 100 |
+| `requestConnectionParameters` 50 ms, latency 4, 6 s | The hidden `onConnectionUpdated(40, 4, 600)`, in 1.25 ms and 10 ms units |
+| `maxMtu` 23 | `requestMtu(517)` reports 23; a 100-byte notification arrives as 20 bytes |
+| Non-connectable advertising | `ScanResult.isConnectable()` is false |
+
+Two platform behaviours the suite ran into, which apps meet too:
+
+- **Beacons and `neverForLocation`.**
+  An app that declares `BLUETOOTH_SCAN` with `neverForLocation` never receives the iBeacon fixture in its scan results, although it is on the air: Android filters beacons out for apps that promise not to derive location.
+  Declaring location access, and granting background location to an app that scans without an activity, makes it appear.
+- **Scan throttling.**
+  An app's sixth `startScan` within 30 s fails silently; the suite scans once and reconnects to the devices it found.
 
 ## Reading the table
 
-A blank cell means not measured, not "unsupported" — leave it blank rather than guessing. A device that
-fails the advertiser probe is still a valuable row: knowing which chipsets have no peripheral mode is
-exactly the thing nobody has written down.
+Status codes are as the app receives them: 8 is a connection timeout, 19 a disconnect by the peripheral, 22 a disconnect by the local host, and 133 Android's generic `GATT_ERROR`.
+netsim's timing is not a radio's, so durations on the emulator say what happens, not exactly when; a link loss ends after about 3 s whatever supervision timeout was negotiated.

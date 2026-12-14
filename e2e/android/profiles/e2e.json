@@ -1,0 +1,29 @@
+{
+  "name": "e2e",
+  "description": "The end-to-end suite's peripheral: a readable, writable, notifying value and a loopback pair. Faults are armed by the tests.",
+  "advertise": {
+    "serviceUuids": ["7e1a0001-5f3b-4c2a-9d6e-0b1c2d3e4f50"],
+    "localName": "Phantom e2e",
+    "scanResponse": {"includeName": true}
+  },
+  "services": [
+    {
+      "uuid": "7e1a0001-5f3b-4c2a-9d6e-0b1c2d3e4f50",
+      "characteristics": [
+        {
+          "uuid": "7e1a0002-5f3b-4c2a-9d6e-0b1c2d3e4f50",
+          "name": "value",
+          "properties": ["read", "write", "notify"],
+          "behaviour": {"type": "generator", "shape": "counter", "encoding": "int32le", "stepMs": 100, "amplitude": 2147483647}
+        },
+        {
+          "uuid": "7e1a0003-5f3b-4c2a-9d6e-0b1c2d3e4f50",
+          "name": "rx",
+          "properties": ["write", "writeNoResponse"],
+          "behaviour": {"type": "echo", "toCharacteristic": "tx", "delayMs": 20}
+        },
+        {"uuid": "7e1a0004-5f3b-4c2a-9d6e-0b1c2d3e4f50", "name": "tx", "properties": ["notify"]}
+      ]
+    }
+  ]
+}
