@@ -192,7 +192,7 @@ The right-hand column is what an app on the API 35 emulator was told, as measure
 | `requestMtu` | `mtu`, `delayMs` | The peripheral starts the one MTU exchange a connection gets, so the app's own `requestMtu` reports the peripheral's choice. |
 | `requestConnectionParameters` | `intervalMs`, `latency`, `timeoutMs`, `delayMs` | Android applies them and reports `onConnectionUpdated`. |
 
-`linkLoss` switches the device's radio off through netsim's control API, over HTTP or gRPC, whichever the emulator's release serves.
+`linkLoss` drops the device's own connection to netsim, so its controller leaves the simulated air and the central's supervision timeout runs out; after `durationMs` the device reconnects as a fresh controller and advertises again.
 A peripheral can only disconnect with the reasons HCI allows: `0x05`, `0x13`, `0x14`, `0x15`, `0x1a`, `0x29` and `0x3b`.
 Faults compose in the order they were armed; a notification one fault dropped is not seen by the faults after it.
 

@@ -5,13 +5,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 
-# How netsim was started decides whether linkLoss can work, so record it with the results.
-netsimd=$(pgrep -x netsimd | head -1 || true)
-echo "netsimd: ${netsimd:+$(ps -o args= -p "$netsimd")}"
-for ini in "${XDG_RUNTIME_DIR:-/nonexistent}/netsim.ini" "${TMPDIR:-/tmp}/netsim.ini"; do
-  [ -f "$ini" ] && echo "$ini: $(tr '\n' ' ' < "$ini")"
-done
-
 # Scan results reach an app that may derive location only while location is on.
 adb shell cmd location set-location-enabled true
 

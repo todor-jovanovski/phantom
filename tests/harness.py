@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+from types import SimpleNamespace
 from typing import Any
 
 from bumble.controller import Controller
@@ -101,19 +102,61 @@ def _short(characteristic: CharacteristicProxy) -> str:
     return characteristic.uuid.to_hex_str().lower()
 
 
+class LocalLinkHandle:
+    """Stands in for NetsimLink on the in-process link: closing it takes the controller off the air."""
+
+    def __init__(self, link: LocalLink, name: str):
+        self.link = link
+        self.name = name
+        self.controller: Controller | None = None
+        self.opened = 0
+
+    async def open(self) -> Any:
+        self.controller = Controller(self.name, link=self.link)
+        self.sink = _DroppableSink(AsyncPipeSink(self.controller))
+        self.opened += 1
+        return SimpleNamespace(source=self.controller, sink=self.sink)
+
+    async def close(self) -> None:
+        self.link.remove_controller(self.controller)
+        self.sink.dropped = True
+
+
+class _DroppableSink:
+    """Once dropped, swallows what the host sends, as a netsim connection that is gone would."""
+
+    def __init__(self, sink: Any):
+        self.sink = sink
+        self.dropped = False
+
+    def on_packet(self, packet: bytes) -> None:
+        if not self.dropped:
+            self.sink.on_packet(packet)
+
+
 class Rig:
-    def __init__(self, profile: dict[str, Any], radio: Any = None):
+    def __init__(self, profile: dict[str, Any], droppable: bool = False):
         result = parse(json.dumps(profile))
         assert result.profile is not None, result.errors
         self.profile = result.profile
         self.link = LocalLink()
         self.clock = Clock()
         self.events = EventLog(self.clock)
-        device = _device(self.link, "peripheral", device_address(self.profile.name))
-        self.peripheral = Peripheral(self.profile, device, self.events, self.clock, radio)
-        self.central_device = _device(self.link, "central", Address("F0:00:00:00:00:01"))
+        self.handle = LocalLinkHandle(self.link, "peripheral") if droppable else None
+        self._centrals = 1
 
     async def start(self) -> Rig:
+        address = device_address(self.profile.name)
+        if self.handle is not None:
+            transport = await self.handle.open()
+            host = Host(transport.source, transport.sink)
+            device = Device(name="peripheral", address=address, host=host)
+            # A command sent to a dropped controller is never answered; fail it fast enough to see in a test.
+            device.command_timeout = 0.5
+        else:
+            device = _device(self.link, "peripheral", address)
+        self.peripheral = Peripheral(self.profile, device, self.events, self.clock, self.handle)
+        self.central_device = _device(self.link, "central", Address("F0:00:00:00:00:01"))
         await self.peripheral.start()
         await self.central_device.power_on()
         return self
@@ -121,6 +164,16 @@ class Rig:
     async def connect(self) -> Central:
         connection = await self.central_device.connect(self.peripheral.device.random_address)
         return Central(connection)
+
+    # Bumble's emulated controller has no supervision timeout, so after a link loss the first central still
+    # holds its connection; a phone's would have timed out, which a fresh central stands in for.
+    async def connect_from_another_central(self) -> Central:
+        self._centrals += 1
+        device = _device(
+            self.link, f"central{self._centrals}", Address(f"F0:00:00:00:00:{self._centrals:02X}")
+        )
+        await device.power_on()
+        return Central(await device.connect(self.peripheral.device.random_address))
 
     def events_of(self, kind: str) -> list[dict[str, Any]]:
         return [e for e in self.events.since(0).events if e["type"] == kind]

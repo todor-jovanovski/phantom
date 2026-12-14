@@ -19,7 +19,7 @@ from bumble import gatt
 from bumble.att import ATT_Error
 from bumble.core import UUID as BumbleUuid
 from bumble.device import AdvertisingType, Connection, Device
-from bumble.hci import Address
+from bumble.hci import HCI_CONNECTION_TIMEOUT_ERROR, Address
 
 from phantom import advertising as ad
 from phantom.behaviours import Clock, ticks
@@ -35,7 +35,7 @@ from phantom.faults import (
     RequestOutcome,
     describe,
 )
-from phantom.netsim import NetsimRadio, RadioUnavailable
+from phantom.netsim import NetsimLink, RadioUnavailable
 from phantom.profile import Echo, Generator, Profile, Replay, Sequence, initial_value
 from phantom.uuids import encoded_size
 
@@ -82,14 +82,14 @@ class Peripheral:
         device: Device,
         events: EventLog,
         clock: Clock,
-        radio: NetsimRadio | None = None,
+        link: NetsimLink | None = None,
     ):
         self.profile = profile
         self.id = profile.name
         self.device = device
         self._events = events
         self._clock = clock
-        self._radio = radio
+        self._link = link
         self._values = {c.name: initial_value(c.behaviour) for c in profile.characteristics}
         self._armed = [ArmedFault(i, rule, True) for i, rule in enumerate(profile.faults, start=1)]
         self._next_fault_id = len(self._armed) + 1
@@ -102,7 +102,7 @@ class Peripheral:
         self._behaviours: dict[str, asyncio.Task] = {}
         self._connection_tasks: set[asyncio.Task] = set()
         self._background: set[asyncio.Task] = set()
-        self._radio_silenced = False
+        self._link_lost = False
         self._build_gatt()
 
     @property
@@ -119,7 +119,7 @@ class Peripheral:
             "address": self.address,
             "name": self.profile.device_name,
             "connected": self.connected,
-            "radio": self._radio is not None,
+            "radio": self._link is not None,
             "faults": [{"id": f.id, "fromProfile": f.from_profile, **describe(f.rule)} for f in self._armed],
         }
 
@@ -133,6 +133,8 @@ class Peripheral:
     async def stop(self) -> None:
         for task in [*self._behaviours.values(), *self._connection_tasks, *self._background]:
             task.cancel()
+        if self._link_lost:
+            return
         if self._connection is not None:
             await self._connection.disconnect()
         await self.device.power_off()
@@ -161,21 +163,33 @@ class Peripheral:
         for name, characteristic in ((c.name, c) for c in self.profile.characteristics):
             if name not in self._behaviours:
                 self._values[name] = initial_value(characteristic.behaviour)
-        if self._radio_silenced:
-            await self._set_radio(True)
+        if self._link_lost:
+            await self._reattach()
 
     async def disconnect(self, reason: int) -> None:
         connection = self._require_connection()
         await connection.disconnect(reason)
 
     async def link_loss(self, duration_ms: int) -> None:
-        if self._radio is None:
-            raise PhantomError(
-                "linkLoss needs the android-netsim transport, the only one whose radio Phantom can silence"
-            )
-        await self._set_radio(False)
+        """Takes the device off the air for `duration_ms`. Nothing after the disconnection is reported may
+        await, because a timed fault runs this in a task that the disconnection cancels."""
+        if self._link is None:
+            raise PhantomError("linkLoss needs the android-netsim transport, the only one Phantom can drop")
+        if self._link_lost:
+            raise PhantomError(f'"{self.id}" has already lost its link')
+        # Advertising would otherwise restart, on this connection's end, on a controller that is gone.
+        await self.device.stop_advertising()
+        connection = self._connection
+        await self._link.close()
+        self._link_lost = True
+        if connection is not None:
+            # The controller that would report the supervision timeout is gone. Bumble is told only enough to
+            # forget the connection, because its disconnection event would restart advertising on that controller.
+            self.device.connections.pop(connection.handle, None)
+            self.device.gatt_server.on_disconnection(connection)
+            self._on_disconnection(connection, HCI_CONNECTION_TIMEOUT_ERROR)
         self._events.emit(self.id, "radio", on=False, durationMs=duration_ms)
-        self._spawn(self._background, self._restore_radio(duration_ms))
+        self._spawn(self._background, self._restore_link(duration_ms))
 
     async def notify(self, characteristic: str, value: bytes) -> None:
         self._require_characteristic(characteristic)
@@ -428,18 +442,22 @@ class Peripheral:
             case LinkLoss(_, duration_ms):
                 await self.link_loss(duration_ms)
 
-    async def _restore_radio(self, duration_ms: int) -> None:
+    async def _restore_link(self, duration_ms: int) -> None:
         await asyncio.sleep(duration_ms / 1000)
-        if self._radio_silenced:
-            await self._set_radio(True)
-            self._events.emit(self.id, "radio", on=True)
+        if self._link_lost:
+            await self._reattach()
 
-    async def _set_radio(self, on: bool) -> None:
+    async def _reattach(self) -> None:
         try:
-            await self._radio.set_on(on)
+            transport = await self._link.open()
         except RadioUnavailable as error:
-            raise PhantomError(f"could not switch the radio {'on' if on else 'off'}: {error}") from error
-        self._radio_silenced = not on
+            raise PhantomError(f"could not bring {self.id} back: {error}") from error
+        self.device.host.set_packet_source(transport.source)
+        self.device.host.set_packet_sink(transport.sink)
+        await self.device.power_on()
+        self._link_lost = False
+        self._events.emit(self.id, "radio", on=True)
+        await self._advertise()
 
     def _emit_fault(self, fault: ArmedFault, characteristic: str | None = None) -> None:
         self._events.emit(

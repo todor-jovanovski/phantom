@@ -178,7 +178,7 @@ class FaultsTest {
         val start = now()
         e2e.linkLoss(4.seconds)
         val state = session.await(GattEvent.ConnectionState::class, 20_000)
-        observe("linkLoss (netsim radio off)", "onConnectionStateChange status ${state.status} after ${state.atMs - start} ms")
+        observe("linkLoss (off the air)", "onConnectionStateChange status ${state.status} after ${state.atMs - start} ms")
         assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
         assertEquals(0x08, state.status)
 

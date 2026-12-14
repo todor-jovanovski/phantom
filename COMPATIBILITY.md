@@ -22,7 +22,7 @@ Rows from other API levels, and from real phones once the dongle path in [ROADMA
 | `noResponse` on read | Nothing for 30 s, then the read fails with 133 and the link drops with status 22 after 30007 ms |
 | `disconnect` with `0x13` | `onConnectionStateChange` status 19 |
 | `disconnectAfterWrite` 2 | The second write's callback reports 133, then `onConnectionStateChange` status 19 |
-| `linkLoss` (radio off) | `onConnectionStateChange` status 8 after 2982 ms; the device is connectable again once the radio returns |
+| `linkLoss` (off the air) | `onConnectionStateChange` status 8 after 2982 ms; the device is connectable again once the radio returns |
 | `refuseConnection` | No connected state at all: one `onConnectionStateChange` with state 0 and status 133 |
 | `stopNotifying` after 5 | Exactly 5 notifications; the link stays up |
 | `dropNotifications` every 2, then `duplicateNotifications` | Counters `0, 0, 2, 2, 4, 4, ...`: every other value lost and each survivor delivered twice |

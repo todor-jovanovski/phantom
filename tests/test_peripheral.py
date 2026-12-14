@@ -247,32 +247,57 @@ async def test_link_loss_needs_a_radio_that_can_be_silenced(make_rig):
         await rig.peripheral.link_loss(1000)
 
 
-class FakeRadio:
-    def __init__(self):
-        self.switched: list[bool] = []
-
-    async def set_on(self, on: bool) -> None:
-        self.switched.append(on)
-
-
-async def test_reset_leaves_a_radio_it_never_silenced_alone(make_rig):
-    radio = FakeRadio()
-    rig = await make_rig(radio=radio)
-    await rig.peripheral.reset()
-    assert radio.switched == []
-
-
-async def test_a_link_loss_silences_the_radio_and_restores_it(make_rig):
-    radio = FakeRadio()
-    rig = await make_rig(radio=radio)
+async def test_a_link_loss_reports_a_timeout_and_the_device_comes_back(make_rig):
+    rig = await make_rig(droppable=True)
     await rig.connect()
-    await rig.peripheral.link_loss(100)
-    assert radio.switched == [False]
-    await asyncio.sleep(0.2)
-    assert radio.switched == [False, True]
+    await rig.peripheral.link_loss(150)
+    assert [e["reason"] for e in rig.events_of("disconnected")] == [0x08]
+    assert not rig.peripheral.connected
+
+    await asyncio.sleep(0.3)
+    assert rig.handle.opened == 2
     assert [e["on"] for e in rig.events_of("radio")] == [False, True]
+    again = await rig.connect_from_another_central()
+    assert await (await again.characteristic(VALUE)).read_value() == b"\x01"
+
+
+async def test_a_link_loss_sends_nothing_to_the_controller_that_is_gone(make_rig, caplog):
+    rig = await make_rig(droppable=True)
+    await rig.connect()
+    await rig.peripheral.link_loss(5_000)
+    await asyncio.sleep(1.0)
+    assert [r.getMessage() for r in caplog.records if r.levelname in ("ERROR", "WARNING")] == []
+
+
+async def test_a_link_cannot_be_lost_twice_at_once(make_rig):
+    from phantom.peripheral import PhantomError
+
+    rig = await make_rig(droppable=True)
+    await rig.peripheral.link_loss(10_000)
+    with pytest.raises(PhantomError, match="already lost its link"):
+        await rig.peripheral.link_loss(10_000)
+
+
+async def test_reset_brings_back_a_lost_link_at_once(make_rig):
+    rig = await make_rig(droppable=True)
+    await rig.peripheral.link_loss(60_000)
     await rig.peripheral.reset()
-    assert radio.switched == [False, True]
+    assert rig.handle.opened == 2
+    assert await rig.connect_from_another_central() is not None
+
+
+async def test_a_timed_link_loss_fault_takes_the_device_off_the_air(make_rig):
+    rig = await make_rig(droppable=True, faults=[{"type": "linkLoss", "afterMs": 50, "durationMs": 100}])
+    await rig.connect()
+    await asyncio.sleep(0.4)
+    assert [
+        e["type"] for e in rig.events.since(0).events if e["type"] in ("fault", "disconnected", "radio")
+    ] == [
+        "fault",
+        "disconnected",
+        "radio",
+        "radio",
+    ]
 
 
 async def test_a_behaviour_restarts_from_its_first_value_on_resubscription(make_rig):

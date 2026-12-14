@@ -14,7 +14,6 @@ from phantom import netsim, parser
 from phantom.behaviours import Clock
 from phantom.control import ControlServer
 from phantom.events import EventLog
-from phantom.netsim import NetsimRadio
 from phantom.peripheral import Peripheral, create_device
 from phantom.profile import Profile
 from phantom.recorder import record
@@ -114,13 +113,14 @@ async def _serve(profiles: list[Profile], transport: str, is_netsim: bool, host:
     async with contextlib.AsyncExitStack() as stack:
         peripherals = []
         for profile in profiles:
-            opened = await (
-                netsim.open_transport(transport, profile.name) if is_netsim else open_transport(transport)
-            )
-            hci = await stack.enter_async_context(opened)
+            link = netsim.NetsimLink(transport, profile.name) if is_netsim else None
+            if link is not None:
+                hci = await link.open()
+                stack.push_async_callback(link.close)
+            else:
+                hci = await stack.enter_async_context(await open_transport(transport))
             device = create_device(profile, hci.source, hci.sink)
-            radio = NetsimRadio(profile.name, netsim.instance_of(transport)) if is_netsim else None
-            peripheral = Peripheral(profile, device, events, clock, radio)
+            peripheral = Peripheral(profile, device, events, clock, link)
             await peripheral.start()
             stack.push_async_callback(peripheral.stop)
             peripherals.append(peripheral)
