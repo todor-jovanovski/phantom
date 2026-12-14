@@ -64,7 +64,8 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          # NetsimCliUi serves netsim's control API, which linkLoss needs; some emulator releases ship it off.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature NetsimCliUi
           disable-animations: true
           script: e2e/run.sh
       - if: failure()

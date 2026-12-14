@@ -182,7 +182,7 @@ The right-hand column is what an app on the API 35 emulator was told, as measure
 | `noResponse` | `on`, `every` | Nothing, until Android's 30 s ATT timeout fails the request with 133 and drops the link with status 22. |
 | `disconnectAfterWrite` | `count`, `reason` | The nth write fails with 133 and the link drops with the reason, because the peripheral hung up after receiving it and before answering. |
 | `disconnect` | `afterMs`, `reason` | A clean disconnect with the reason, by default 19. |
-| `linkLoss` | `afterMs`, `durationMs` | A supervision timeout, status 8, as when a device goes out of range; it advertises again when the radio returns. Needs `android-netsim`. |
+| `linkLoss` | `afterMs`, `durationMs` | A supervision timeout, status 8, as when a device goes out of range; it advertises again when the radio returns. Needs `android-netsim` and netsim's control API (below). |
 | `refuseConnection` | `reason` | `connectGatt` fails with 133 without ever reporting a connection. |
 | `stopNotifying` | `characteristic`, `afterMs` or `afterCount` | Notifications stop; the link stays up. |
 | `dropNotifications` | `characteristic`, `every` | Every nth notification never arrives. |
@@ -192,6 +192,7 @@ The right-hand column is what an app on the API 35 emulator was told, as measure
 | `requestMtu` | `mtu`, `delayMs` | The peripheral starts the one MTU exchange a connection gets, so the app's own `requestMtu` reports the peripheral's choice. |
 | `requestConnectionParameters` | `intervalMs`, `latency`, `timeoutMs`, `delayMs` | Android applies them and reports `onConnectionUpdated`. |
 
+`linkLoss` switches the device's radio off through netsim's control API, which some emulator releases ship disabled; start the emulator with `-feature NetsimCliUi` to be sure it is there.
 A peripheral can only disconnect with the reasons HCI allows: `0x05`, `0x13`, `0x14`, `0x15`, `0x1a`, `0x29` and `0x3b`.
 Faults compose in the order they were armed; a notification one fault dropped is not seen by the faults after it.
 

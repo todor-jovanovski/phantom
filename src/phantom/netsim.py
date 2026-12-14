@@ -7,6 +7,7 @@ what a device walking out of range or losing power looks like.
 
 from __future__ import annotations
 
+import grpc
 import grpc.aio
 from bumble.transport.android_netsim import find_grpc_port, open_android_netsim_host_transport_with_channel
 from bumble.transport.common import Transport
@@ -35,7 +36,13 @@ class NetsimRadio:
             try:
                 await patch(request, timeout=5)
             except grpc.aio.AioRpcError as error:
-                raise RadioUnavailable(f"netsim refused to switch the radio: {error.details()}") from error
+                if error.code() == grpc.StatusCode.UNIMPLEMENTED:
+                    raise RadioUnavailable(
+                        "netsim is running without its control API; start the emulator with -feature NetsimCliUi"
+                    ) from error
+                raise RadioUnavailable(
+                    f"netsim refused to switch the radio: {error.code().name} {error.details()}"
+                ) from error
 
 
 def instance_of(spec: str) -> int:

@@ -5,7 +5,7 @@ It is also the example of using Phantom from an Android project, since it takes 
 
 ## Running it
 
-Boot an emulator with an API 33+ image, then:
+Boot an emulator with an API 33+ image and netsim's control API, which the link-loss test needs (`emulator -avd <avd> -feature NetsimCliUi`), then:
 
 ```bash
 e2e/run.sh
