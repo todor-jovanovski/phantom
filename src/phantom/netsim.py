@@ -7,21 +7,13 @@ what a device walking out of range or losing power looks like.
 
 from __future__ import annotations
 
-import asyncio
-import json
-import urllib.request
-from pathlib import Path
-
 import grpc.aio
-from bumble.transport.android_netsim import (
-    find_grpc_port,
-    get_ini_dir,
-    ini_file_name,
-    open_android_netsim_host_transport_with_channel,
-)
+from bumble.transport.android_netsim import find_grpc_port, open_android_netsim_host_transport_with_channel
 from bumble.transport.common import Transport
+from bumble.transport.grpc_protobuf.netsim import common_pb2, model_pb2
 
 SCHEME = "android-netsim"
+_PATCH_DEVICE = "/netsim.frontend.FrontendService/PatchDevice"
 
 
 class RadioUnavailable(Exception):
@@ -34,25 +26,16 @@ class NetsimRadio:
         self.instance = instance
 
     async def set_on(self, on: bool) -> None:
-        await asyncio.to_thread(self._patch, on)
-
-    def _patch(self, on: bool) -> None:
-        chip = {"kind": "BLUETOOTH", "bt": {"lowEnergy": {"state": on}}}
-        body = json.dumps({"device": {"name": self.device_name, "chips": [chip]}}).encode()
-        request = urllib.request.Request(f"{self._web_url()}/v1/devices", data=body, method="PATCH")
-        with urllib.request.urlopen(request, timeout=5) as response:
-            response.read()
-
-    def _web_url(self) -> str:
-        ini_dir = get_ini_dir()
-        ini = Path(ini_dir) / ini_file_name(self.instance) if ini_dir else None
-        if ini is None or not ini.is_file():
-            raise RadioUnavailable(f"netsim is not running: no {ini_file_name(self.instance)} in {ini_dir}")
-        for line in ini.read_text().splitlines():
-            key, _, value = line.partition("=")
-            if key.strip() == "web.port" and value.strip().isdigit():
-                return f"http://127.0.0.1:{int(value)}"
-        raise RadioUnavailable(f"{ini} has no web.port, so netsim's radio cannot be switched")
+        port = find_grpc_port(self.instance)
+        if not port:
+            raise RadioUnavailable(f"netsim is not running: no gRPC port for instance {self.instance}")
+        request = patch_request(self.device_name, on)
+        async with grpc.aio.insecure_channel(f"localhost:{port}") as channel:
+            patch = channel.unary_unary(_PATCH_DEVICE, request_serializer=None, response_deserializer=None)
+            try:
+                await patch(request, timeout=5)
+            except grpc.aio.AioRpcError as error:
+                raise RadioUnavailable(f"netsim refused to switch the radio: {error.details()}") from error
 
 
 def instance_of(spec: str) -> int:
@@ -87,3 +70,26 @@ def _parts(spec: str) -> list[str]:
 
 def _options(spec: str) -> dict[str, str]:
     return dict(part.split("=", 1) for part in _parts(spec) if "=" in part)
+
+
+def patch_request(device_name: str, on: bool) -> bytes:
+    """A FrontendService.PatchDevice request switching the device's BLE radio.
+
+    PatchDeviceRequest.device is field 2, and its fields are numbered as netsim.model.Device's, so a
+    serialised Device is its body; Bumble ships the model protos but not the frontend's.
+    """
+    chip = model_pb2.Chip(
+        kind=common_pb2.ChipKind.BLUETOOTH,
+        bt=model_pb2.Chip.Bluetooth(low_energy=model_pb2.Chip.Radio(state=on)),
+    )
+    fields = model_pb2.Device(name=device_name, chips=[chip]).SerializeToString()
+    return b"\x12" + _varint(len(fields)) + fields
+
+
+def _varint(value: int) -> bytes:
+    encoded = bytearray()
+    while True:
+        byte, value = value & 0x7F, value >> 7
+        encoded.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(encoded)

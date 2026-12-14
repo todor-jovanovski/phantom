@@ -12,8 +12,8 @@ from harness import Rig, profile_json
 async def make_rig() -> AsyncIterator[Callable[..., Any]]:
     rigs: list[Rig] = []
 
-    async def make(profile: dict[str, Any] | None = None, **overrides: Any) -> Rig:
-        rig = await Rig(profile or profile_json(**overrides)).start()
+    async def make(profile: dict[str, Any] | None = None, radio: Any = None, **overrides: Any) -> Rig:
+        rig = await Rig(profile or profile_json(**overrides), radio).start()
         rigs.append(rig)
         return rig
 

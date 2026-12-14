@@ -102,6 +102,7 @@ class Peripheral:
         self._behaviours: dict[str, asyncio.Task] = {}
         self._connection_tasks: set[asyncio.Task] = set()
         self._background: set[asyncio.Task] = set()
+        self._radio_silenced = False
         self._build_gatt()
 
     @property
@@ -160,8 +161,8 @@ class Peripheral:
         for name, characteristic in ((c.name, c) for c in self.profile.characteristics):
             if name not in self._behaviours:
                 self._values[name] = initial_value(characteristic.behaviour)
-        if self._radio is not None:
-            await self._radio.set_on(True)
+        if self._radio_silenced:
+            await self._set_radio(True)
 
     async def disconnect(self, reason: int) -> None:
         connection = self._require_connection()
@@ -172,10 +173,7 @@ class Peripheral:
             raise PhantomError(
                 "linkLoss needs the android-netsim transport, the only one whose radio Phantom can silence"
             )
-        try:
-            await self._radio.set_on(False)
-        except (RadioUnavailable, OSError) as error:
-            raise PhantomError(f"could not switch the radio off: {error}") from error
+        await self._set_radio(False)
         self._events.emit(self.id, "radio", on=False, durationMs=duration_ms)
         self._spawn(self._background, self._restore_radio(duration_ms))
 
@@ -429,8 +427,16 @@ class Peripheral:
 
     async def _restore_radio(self, duration_ms: int) -> None:
         await asyncio.sleep(duration_ms / 1000)
-        await self._radio.set_on(True)
-        self._events.emit(self.id, "radio", on=True)
+        if self._radio_silenced:
+            await self._set_radio(True)
+            self._events.emit(self.id, "radio", on=True)
+
+    async def _set_radio(self, on: bool) -> None:
+        try:
+            await self._radio.set_on(on)
+        except RadioUnavailable as error:
+            raise PhantomError(f"could not switch the radio {'on' if on else 'off'}: {error}") from error
+        self._radio_silenced = not on
 
     def _emit_fault(self, fault: ArmedFault, characteristic: str | None = None) -> None:
         self._events.emit(

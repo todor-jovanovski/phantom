@@ -102,7 +102,7 @@ def _short(characteristic: CharacteristicProxy) -> str:
 
 
 class Rig:
-    def __init__(self, profile: dict[str, Any]):
+    def __init__(self, profile: dict[str, Any], radio: Any = None):
         result = parse(json.dumps(profile))
         assert result.profile is not None, result.errors
         self.profile = result.profile
@@ -110,7 +110,7 @@ class Rig:
         self.clock = Clock()
         self.events = EventLog(self.clock)
         device = _device(self.link, "peripheral", device_address(self.profile.name))
-        self.peripheral = Peripheral(self.profile, device, self.events, self.clock)
+        self.peripheral = Peripheral(self.profile, device, self.events, self.clock, radio)
         self.central_device = _device(self.link, "central", Address("F0:00:00:00:00:01"))
 
     async def start(self) -> Rig:

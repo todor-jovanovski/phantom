@@ -247,6 +247,34 @@ async def test_link_loss_needs_a_radio_that_can_be_silenced(make_rig):
         await rig.peripheral.link_loss(1000)
 
 
+class FakeRadio:
+    def __init__(self):
+        self.switched: list[bool] = []
+
+    async def set_on(self, on: bool) -> None:
+        self.switched.append(on)
+
+
+async def test_reset_leaves_a_radio_it_never_silenced_alone(make_rig):
+    radio = FakeRadio()
+    rig = await make_rig(radio=radio)
+    await rig.peripheral.reset()
+    assert radio.switched == []
+
+
+async def test_a_link_loss_silences_the_radio_and_restores_it(make_rig):
+    radio = FakeRadio()
+    rig = await make_rig(radio=radio)
+    await rig.connect()
+    await rig.peripheral.link_loss(100)
+    assert radio.switched == [False]
+    await asyncio.sleep(0.2)
+    assert radio.switched == [False, True]
+    assert [e["on"] for e in rig.events_of("radio")] == [False, True]
+    await rig.peripheral.reset()
+    assert radio.switched == [False, True]
+
+
 async def test_a_behaviour_restarts_from_its_first_value_on_resubscription(make_rig):
     rig = await make_rig()
     central = await rig.connect()

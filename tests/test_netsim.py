@@ -1,4 +1,5 @@
 import pytest
+from bumble.transport.grpc_protobuf.netsim import model_pb2
 
 from phantom import netsim
 
@@ -18,14 +19,17 @@ async def test_only_host_mode_is_supported():
         await netsim.open_transport("android-netsim:mode=controller", "e2e")
 
 
-def test_a_web_port_that_is_not_a_number_is_not_used(tmp_path, monkeypatch):
-    (tmp_path / "netsim.ini").write_text("web.port=80@elsewhere.example\n")
-    monkeypatch.setattr(netsim, "get_ini_dir", lambda: tmp_path)
-    with pytest.raises(netsim.RadioUnavailable, match="has no web.port"):
-        netsim.NetsimRadio("e2e")._web_url()
+@pytest.mark.parametrize("on", [True, False])
+def test_a_patch_request_names_the_device_and_sets_its_radio(on):
+    request = netsim.patch_request("e2e", on)
+    assert request[0] == 0x12
+    device = model_pb2.Device.FromString(request[2:])
+    assert request[1] == len(request) - 2
+    assert device.name == "e2e"
+    assert device.chips[0].bt.low_energy.state is on
+    assert device.chips[0].bt.low_energy.HasField("state")
 
 
-def test_the_web_url_points_at_the_local_netsim(tmp_path, monkeypatch):
-    (tmp_path / "netsim.ini").write_text("grpc.port=1234\nweb.port=7681\n")
-    monkeypatch.setattr(netsim, "get_ini_dir", lambda: tmp_path)
-    assert netsim.NetsimRadio("e2e")._web_url() == "http://127.0.0.1:7681"
+def test_lengths_over_127_take_two_varint_bytes():
+    assert netsim._varint(127) == b"\x7f"
+    assert netsim._varint(300) == b"\xac\x02"
