@@ -1,0 +1,44 @@
+{
+  "name": "ublox-sps",
+  "description": "u-blox Serial Port Service: the FIFO loops writes back and credits are writable.",
+  "advertise": {
+    "serviceUuids": [
+      "2456e1b9-26e2-8f83-e744-f34f01e9d701"
+    ],
+    "localName": "SPS",
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "2456e1b9-26e2-8f83-e744-f34f01e9d701",
+      "characteristics": [
+        {
+          "uuid": "2456e1b9-26e2-8f83-e744-f34f01e9d703",
+          "name": "fifo",
+          "properties": [
+            "notify",
+            "write",
+            "writeNoResponse"
+          ],
+          "behaviour": {
+            "type": "echo",
+            "toCharacteristic": "fifo",
+            "delayMs": 10
+          }
+        },
+        {
+          "uuid": "2456e1b9-26e2-8f83-e744-f34f01e9d704",
+          "name": "credits",
+          "properties": [
+            "notify",
+            "write",
+            "writeNoResponse"
+          ]
+        }
+      ]
+    }
+  ]
+}

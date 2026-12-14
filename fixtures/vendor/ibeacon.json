@@ -1,0 +1,12 @@
+{
+  "name": "ibeacon",
+  "description": "An iBeacon: non-connectable, UUID e2c56db5-dffb-48d2-b060-d0f5a71096e0, major 1, minor 2.",
+  "advertise": {
+    "connectable": false,
+    "intervalMs": 100,
+    "manufacturerData": {
+      "id": 76,
+      "hex": "0215e2c56db5dffb48d2b060d0f5a71096e000010002c5"
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "name": "mtu-on-connect",
+  "description": "Starts the MTU exchange itself at 185 right after connecting, so the app's own requestMtu gets no new exchange and its onMtuChanged reports 185 whatever it asked for.",
+  "advertise": {
+    "serviceUuids": [
+      "180d"
+    ],
+    "localName": "HRM",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "faults": [
+    {
+      "type": "requestMtu",
+      "mtu": 185
+    }
+  ],
+  "services": [
+    {
+      "uuid": "180d",
+      "characteristics": [
+        {
+          "uuid": "2a37",
+          "name": "heartRate",
+          "properties": [
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "0042",
+              "0045",
+              "0048",
+              "0046",
+              "0043"
+            ],
+            "stepMs": 1000,
+            "loop": true
+          }
+        },
+        {
+          "uuid": "2a38",
+          "name": "bodySensorLocation",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "01"
+          }
+        }
+      ]
+    }
+  ]
+}

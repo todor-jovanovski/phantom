@@ -1,0 +1,42 @@
+{
+  "name": "current-time",
+  "description": "Current Time Service: 2026-01-01 12:00:00, a Thursday, in UTC.",
+  "advertise": {
+    "serviceUuids": [
+      "1805"
+    ],
+    "localName": "Clock",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1805",
+      "characteristics": [
+        {
+          "uuid": "2a2b",
+          "name": "currentTime",
+          "properties": [
+            "read",
+            "notify"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "ea0701010c0000040000"
+          }
+        },
+        {
+          "uuid": "2a0f",
+          "name": "localTimeInformation",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0000"
+          }
+        }
+      ]
+    }
+  ]
+}

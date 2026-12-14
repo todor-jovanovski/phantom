@@ -1,0 +1,46 @@
+{
+  "name": "blood-pressure",
+  "description": "Blood Pressure: indicates 120/80 (MAP 93) then 118/79 (MAP 92) mmHg as SFLOATs.",
+  "advertise": {
+    "serviceUuids": [
+      "1810"
+    ],
+    "localName": "BPM",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1810",
+      "characteristics": [
+        {
+          "uuid": "2a35",
+          "name": "bloodPressureMeasurement",
+          "properties": [
+            "indicate"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "00780050005d00",
+              "0076004f005c00"
+            ],
+            "stepMs": 3000,
+            "loop": false
+          }
+        },
+        {
+          "uuid": "2a49",
+          "name": "bloodPressureFeature",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0000"
+          }
+        }
+      ]
+    }
+  ]
+}

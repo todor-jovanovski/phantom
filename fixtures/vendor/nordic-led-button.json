@@ -1,0 +1,50 @@
+{
+  "name": "nordic-led-button",
+  "description": "Nordic LED Button Service: the button toggles every 2 s; the LED is writable.",
+  "advertise": {
+    "serviceUuids": [
+      "00001523-1212-efde-1523-785feabcd123"
+    ],
+    "localName": "LBS",
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "00001523-1212-efde-1523-785feabcd123",
+      "characteristics": [
+        {
+          "uuid": "00001524-1212-efde-1523-785feabcd123",
+          "name": "button",
+          "properties": [
+            "read",
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "00",
+              "01"
+            ],
+            "stepMs": 2000,
+            "loop": true
+          }
+        },
+        {
+          "uuid": "00001525-1212-efde-1523-785feabcd123",
+          "name": "led",
+          "properties": [
+            "read",
+            "write"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "00"
+          }
+        }
+      ]
+    }
+  ]
+}

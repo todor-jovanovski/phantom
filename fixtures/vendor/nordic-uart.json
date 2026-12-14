@@ -1,0 +1,41 @@
+{
+  "name": "nordic-uart",
+  "description": "Nordic UART Service: whatever is written to rx comes back on tx after 20 ms.",
+  "advertise": {
+    "serviceUuids": [
+      "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    ],
+    "localName": "NUS",
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+      "characteristics": [
+        {
+          "uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+          "name": "tx",
+          "properties": [
+            "notify"
+          ]
+        },
+        {
+          "uuid": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+          "name": "rx",
+          "properties": [
+            "write",
+            "writeNoResponse"
+          ],
+          "behaviour": {
+            "type": "echo",
+            "toCharacteristic": "tx",
+            "delayMs": 20
+          }
+        }
+      ]
+    }
+  ]
+}

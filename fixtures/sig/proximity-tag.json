@@ -1,0 +1,59 @@
+{
+  "name": "proximity-tag",
+  "description": "A key-finder tag: Immediate Alert, Link Loss and Tx Power services.",
+  "advertise": {
+    "serviceUuids": [
+      "1803"
+    ],
+    "localName": "Tag",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1802",
+      "characteristics": [
+        {
+          "uuid": "2a06",
+          "name": "immediateAlert",
+          "properties": [
+            "writeNoResponse"
+          ]
+        }
+      ]
+    },
+    {
+      "uuid": "1803",
+      "characteristics": [
+        {
+          "uuid": "2a06",
+          "name": "linkLossAlert",
+          "properties": [
+            "read",
+            "write"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "00"
+          }
+        }
+      ]
+    },
+    {
+      "uuid": "1804",
+      "characteristics": [
+        {
+          "uuid": "2a07",
+          "name": "txPower",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "00"
+          }
+        }
+      ]
+    }
+  ]
+}

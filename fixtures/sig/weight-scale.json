@@ -1,0 +1,45 @@
+{
+  "name": "weight-scale",
+  "description": "Weight Scale: indicates 72.5 kg in SI units at 0.005 kg resolution.",
+  "advertise": {
+    "serviceUuids": [
+      "181d"
+    ],
+    "localName": "Scale",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "181d",
+      "characteristics": [
+        {
+          "uuid": "2a9d",
+          "name": "weightMeasurement",
+          "properties": [
+            "indicate"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "00a438"
+            ],
+            "stepMs": 1000,
+            "loop": false
+          }
+        },
+        {
+          "uuid": "2a9e",
+          "name": "weightScaleFeature",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "00000000"
+          }
+        }
+      ]
+    }
+  ]
+}

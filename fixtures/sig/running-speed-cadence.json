@@ -1,0 +1,47 @@
+{
+  "name": "running-speed-cadence",
+  "description": "Running Speed and Cadence: about 3 m/s at 168-172 steps per minute.",
+  "advertise": {
+    "serviceUuids": [
+      "1814"
+    ],
+    "localName": "RSC",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1814",
+      "characteristics": [
+        {
+          "uuid": "2a53",
+          "name": "rscMeasurement",
+          "properties": [
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "000003aa",
+              "001a03ac",
+              "00e602a8"
+            ],
+            "stepMs": 1000,
+            "loop": true
+          }
+        },
+        {
+          "uuid": "2a54",
+          "name": "rscFeature",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0000"
+          }
+        }
+      ]
+    }
+  ]
+}

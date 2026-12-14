@@ -1,0 +1,46 @@
+{
+  "name": "pulse-oximeter",
+  "description": "Pulse Oximeter: continuous SpO2 of 98 % and pulse rate of 72 bpm as SFLOATs.",
+  "advertise": {
+    "serviceUuids": [
+      "1822"
+    ],
+    "localName": "SpO2",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1822",
+      "characteristics": [
+        {
+          "uuid": "2a5f",
+          "name": "plxContinuousMeasurement",
+          "properties": [
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "0062004800",
+              "0061004a00"
+            ],
+            "stepMs": 1000,
+            "loop": true
+          }
+        },
+        {
+          "uuid": "2a60",
+          "name": "plxFeatures",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0000"
+          }
+        }
+      ]
+    }
+  ]
+}

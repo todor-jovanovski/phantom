@@ -1,9 +1,11 @@
 {
-  "name": "kill-criterion",
+  "name": "notification-flood",
+  "description": "Notifies a 4-byte counter every 5 ms, faster than many parsers drain.",
   "advertise": {
-    "serviceUuids": ["6e400001-b5a3-f393-e0a9-e50e24dcca9e"],
-    "includeName": false,
-    "connectable": true,
+    "serviceUuids": [
+      "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    ],
+    "localName": "NUS",
     "intervalMs": 100,
     "scanResponse": {
       "includeName": true
@@ -12,18 +14,18 @@
   "services": [
     {
       "uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-      "primary": true,
       "characteristics": [
         {
           "uuid": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
-          "name": "counter",
-          "properties": ["read", "notify"],
-          "permissions": ["read"],
+          "name": "tx",
+          "properties": [
+            "notify"
+          ],
           "behaviour": {
             "type": "generator",
             "shape": "counter",
             "encoding": "int32le",
-            "stepMs": 500,
+            "stepMs": 5,
             "amplitude": 2147483647
           }
         }

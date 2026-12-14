@@ -1,0 +1,74 @@
+{
+  "name": "ti-simple-profile",
+  "description": "TI SimpleBLEPeripheral's Simple Profile: five characteristics, the fourth counting.",
+  "advertise": {
+    "serviceUuids": [
+      "fff0"
+    ],
+    "localName": "SimpleBLE",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "fff0",
+      "characteristics": [
+        {
+          "uuid": "fff1",
+          "name": "char1",
+          "properties": [
+            "read",
+            "write"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "01"
+          }
+        },
+        {
+          "uuid": "fff2",
+          "name": "char2",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "02"
+          }
+        },
+        {
+          "uuid": "fff3",
+          "name": "char3",
+          "properties": [
+            "write"
+          ]
+        },
+        {
+          "uuid": "fff4",
+          "name": "char4",
+          "properties": [
+            "notify"
+          ],
+          "behaviour": {
+            "type": "generator",
+            "shape": "counter",
+            "encoding": "uint8",
+            "stepMs": 1000,
+            "amplitude": 256
+          }
+        },
+        {
+          "uuid": "fff5",
+          "name": "char5",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0102030405"
+          }
+        }
+      ]
+    }
+  ]
+}

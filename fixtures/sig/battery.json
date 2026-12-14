@@ -1,0 +1,38 @@
+{
+  "name": "battery",
+  "description": "Battery Service: a level that drops 100, 63, 62, 2 percent, 30 s apart once subscribed.",
+  "advertise": {
+    "serviceUuids": [
+      "180f"
+    ],
+    "localName": "Battery",
+    "intervalMs": 250,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "180f",
+      "characteristics": [
+        {
+          "uuid": "2a19",
+          "name": "batteryLevel",
+          "properties": [
+            "read",
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "64",
+              "3f",
+              "3e",
+              "02"
+            ],
+            "stepMs": 30000,
+            "loop": false
+          }
+        }
+      ]
+    }
+  ]
+}

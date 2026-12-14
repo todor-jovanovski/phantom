@@ -1,0 +1,72 @@
+{
+  "name": "environmental-sensing",
+  "description": "Environmental Sensing: temperature, humidity and pressure drifting slowly around 21.5 C, 45 % and 1013.25 hPa.",
+  "advertise": {
+    "serviceUuids": [
+      "181a"
+    ],
+    "localName": "Env",
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "181a",
+      "characteristics": [
+        {
+          "uuid": "2a6e",
+          "name": "temperature",
+          "properties": [
+            "read",
+            "notify"
+          ],
+          "behaviour": {
+            "type": "generator",
+            "shape": "sine",
+            "encoding": "int16le",
+            "stepMs": 1000,
+            "periodMs": 60000,
+            "amplitude": 150,
+            "offset": 2150
+          }
+        },
+        {
+          "uuid": "2a6f",
+          "name": "humidity",
+          "properties": [
+            "read",
+            "notify"
+          ],
+          "behaviour": {
+            "type": "generator",
+            "shape": "sine",
+            "encoding": "int16le",
+            "stepMs": 1000,
+            "periodMs": 90000,
+            "amplitude": 500,
+            "offset": 4500
+          }
+        },
+        {
+          "uuid": "2a6d",
+          "name": "pressure",
+          "properties": [
+            "read",
+            "notify"
+          ],
+          "behaviour": {
+            "type": "generator",
+            "shape": "sine",
+            "encoding": "int32le",
+            "stepMs": 1000,
+            "periodMs": 120000,
+            "amplitude": 500,
+            "offset": 1013250
+          }
+        }
+      ]
+    }
+  ]
+}

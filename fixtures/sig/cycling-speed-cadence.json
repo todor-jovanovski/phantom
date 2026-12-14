@@ -1,0 +1,59 @@
+{
+  "name": "cycling-speed-cadence",
+  "description": "Cycling Speed and Cadence: cumulative wheel and crank revolutions with 1/1024 s event times, once a second.",
+  "advertise": {
+    "serviceUuids": [
+      "1816"
+    ],
+    "localName": "CSC",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1816",
+      "characteristics": [
+        {
+          "uuid": "2a5b",
+          "name": "cscMeasurement",
+          "properties": [
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "0364000000000432000004",
+              "0366000000000833000008",
+              "0368000000000c3400000c",
+              "036a000000001035000010"
+            ],
+            "stepMs": 1000,
+            "loop": false
+          }
+        },
+        {
+          "uuid": "2a5c",
+          "name": "cscFeature",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0300"
+          }
+        },
+        {
+          "uuid": "2a5d",
+          "name": "sensorLocation",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0c"
+          }
+        }
+      ]
+    }
+  ]
+}

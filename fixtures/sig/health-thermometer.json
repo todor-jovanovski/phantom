@@ -1,0 +1,58 @@
+{
+  "name": "health-thermometer",
+  "description": "Health Thermometer: indicates 36.8, 36.9 and 37.0 C as IEEE-11073 FLOATs, measured in the mouth.",
+  "advertise": {
+    "serviceUuids": [
+      "1809"
+    ],
+    "localName": "Thermo",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1809",
+      "characteristics": [
+        {
+          "uuid": "2a1c",
+          "name": "temperatureMeasurement",
+          "properties": [
+            "indicate"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "00700100ff",
+              "00710100ff",
+              "00720100ff"
+            ],
+            "stepMs": 2000,
+            "loop": false
+          }
+        },
+        {
+          "uuid": "2a1d",
+          "name": "temperatureType",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "06"
+          }
+        },
+        {
+          "uuid": "2a21",
+          "name": "measurementInterval",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "0200"
+          }
+        }
+      ]
+    }
+  ]
+}

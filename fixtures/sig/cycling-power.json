@@ -1,0 +1,58 @@
+{
+  "name": "cycling-power",
+  "description": "Cycling Power: 200, 210 and 190 W from a left crank sensor.",
+  "advertise": {
+    "serviceUuids": [
+      "1818"
+    ],
+    "localName": "Power",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "1818",
+      "characteristics": [
+        {
+          "uuid": "2a63",
+          "name": "cyclingPowerMeasurement",
+          "properties": [
+            "notify"
+          ],
+          "behaviour": {
+            "type": "sequence",
+            "values": [
+              "0000c800",
+              "0000d200",
+              "0000be00"
+            ],
+            "stepMs": 1000,
+            "loop": true
+          }
+        },
+        {
+          "uuid": "2a65",
+          "name": "cyclingPowerFeature",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "00000000"
+          }
+        },
+        {
+          "uuid": "2a5d",
+          "name": "sensorLocation",
+          "properties": [
+            "read"
+          ],
+          "behaviour": {
+            "type": "static",
+            "hex": "05"
+          }
+        }
+      ]
+    }
+  ]
+}

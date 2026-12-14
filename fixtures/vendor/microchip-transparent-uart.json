@@ -1,0 +1,43 @@
+{
+  "name": "microchip-transparent-uart",
+  "description": "Microchip transparent UART (RN4870/BM70): writes to rx come back on tx.",
+  "advertise": {
+    "serviceUuids": [
+      "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    ],
+    "localName": "RN4870",
+    "intervalMs": 100,
+    "scanResponse": {
+      "includeName": true
+    }
+  },
+  "services": [
+    {
+      "uuid": "49535343-fe7d-4ae5-8fa9-9fafd205e455",
+      "characteristics": [
+        {
+          "uuid": "49535343-1e4d-4bd9-ba61-23c647249616",
+          "name": "tx",
+          "properties": [
+            "notify",
+            "write",
+            "writeNoResponse"
+          ]
+        },
+        {
+          "uuid": "49535343-8841-43f4-a8d4-ecbe34729bb3",
+          "name": "rx",
+          "properties": [
+            "write",
+            "writeNoResponse"
+          ],
+          "behaviour": {
+            "type": "echo",
+            "toCharacteristic": "tx",
+            "delayMs": 10
+          }
+        }
+      ]
+    }
+  ]
+}

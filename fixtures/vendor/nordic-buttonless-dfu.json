@@ -1,0 +1,27 @@
+{
+  "name": "nordic-buttonless-dfu",
+  "description": "Nordic Secure DFU's buttonless service. Answer an enter-bootloader write with a notify request for 200101, the success indication real firmware sends before rebooting.",
+  "advertise": {
+    "serviceUuids": [
+      "fe59"
+    ],
+    "localName": "DfuTarg",
+    "intervalMs": 100,
+    "includeName": true
+  },
+  "services": [
+    {
+      "uuid": "fe59",
+      "characteristics": [
+        {
+          "uuid": "8ec90003-f315-4f60-9fb8-838830daea50",
+          "name": "buttonless",
+          "properties": [
+            "write",
+            "indicate"
+          ]
+        }
+      ]
+    }
+  ]
+}
