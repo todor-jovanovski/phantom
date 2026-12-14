@@ -7,9 +7,18 @@ what a device walking out of range or losing power looks like.
 
 from __future__ import annotations
 
-import grpc
+import asyncio
+import json
+import urllib.request
+from pathlib import Path
+
 import grpc.aio
-from bumble.transport.android_netsim import find_grpc_port, open_android_netsim_host_transport_with_channel
+from bumble.transport.android_netsim import (
+    find_grpc_port,
+    get_ini_dir,
+    ini_file_name,
+    open_android_netsim_host_transport_with_channel,
+)
 from bumble.transport.common import Transport
 from bumble.transport.grpc_protobuf.netsim import common_pb2, model_pb2
 
@@ -22,26 +31,58 @@ class RadioUnavailable(Exception):
 
 
 class NetsimRadio:
+    """netsim's control API is HTTP on `web.port` (`http.port` from emulator 37), and gRPC on `grpc.port`
+    in releases that register the frontend service there; each is tried in that order."""
+
     def __init__(self, device_name: str, instance: int = 0):
         self.device_name = device_name
         self.instance = instance
 
     async def set_on(self, on: bool) -> None:
+        failures = []
+        http_port = self._http_port()
+        if http_port is not None:
+            try:
+                await asyncio.to_thread(self._patch_over_http, http_port, on)
+                return
+            except OSError as error:
+                failures.append(f"HTTP on port {http_port}: {error}")
+        try:
+            await self._patch_over_grpc(on)
+            return
+        except RadioUnavailable as error:
+            failures.append(str(error))
+        raise RadioUnavailable(f"netsim's control API is not reachable ({'; '.join(failures)})")
+
+    def _http_port(self) -> int | None:
+        ini_dir = get_ini_dir()
+        ini = Path(ini_dir) / ini_file_name(self.instance) if ini_dir else None
+        if ini is None or not ini.is_file():
+            return None
+        for line in ini.read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() in ("web.port", "http.port") and value.strip().isdigit():
+                return int(value)
+        return None
+
+    def _patch_over_http(self, port: int, on: bool) -> None:
+        chip = {"kind": "BLUETOOTH", "bt": {"lowEnergy": {"state": on}}}
+        body = json.dumps({"device": {"name": self.device_name, "chips": [chip]}}).encode()
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/v1/devices", data=body, method="PATCH")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            response.read()
+
+    async def _patch_over_grpc(self, on: bool) -> None:
         port = find_grpc_port(self.instance)
         if not port:
-            raise RadioUnavailable(f"netsim is not running: no gRPC port for instance {self.instance}")
-        request = patch_request(self.device_name, on)
+            raise RadioUnavailable(f"gRPC: no port for netsim instance {self.instance}")
         async with grpc.aio.insecure_channel(f"localhost:{port}") as channel:
             patch = channel.unary_unary(_PATCH_DEVICE, request_serializer=None, response_deserializer=None)
             try:
-                await patch(request, timeout=5)
+                await patch(patch_request(self.device_name, on), timeout=5)
             except grpc.aio.AioRpcError as error:
-                if error.code() == grpc.StatusCode.UNIMPLEMENTED:
-                    raise RadioUnavailable(
-                        "netsim is running without its control API; start the emulator with -feature NetsimCliUi"
-                    ) from error
                 raise RadioUnavailable(
-                    f"netsim refused to switch the radio: {error.code().name} {error.details()}"
+                    f"gRPC on port {port}: {error.code().name} {error.details()}"
                 ) from error
 
 

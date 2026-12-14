@@ -33,3 +33,16 @@ def test_a_patch_request_names_the_device_and_sets_its_radio(on):
 def test_lengths_over_127_take_two_varint_bytes():
     assert netsim._varint(127) == b"\x7f"
     assert netsim._varint(300) == b"\xac\x02"
+
+
+@pytest.mark.parametrize("key", ["web.port", "http.port"])
+def test_the_http_port_is_read_under_either_name(tmp_path, monkeypatch, key):
+    (tmp_path / "netsim.ini").write_text(f"grpc.port=1234\n{key}=7681\n")
+    monkeypatch.setattr(netsim, "get_ini_dir", lambda: tmp_path)
+    assert netsim.NetsimRadio("e2e")._http_port() == 7681
+
+
+def test_a_port_that_is_not_a_number_is_not_used(tmp_path, monkeypatch):
+    (tmp_path / "netsim.ini").write_text("http.port=80@elsewhere.example\n")
+    monkeypatch.setattr(netsim, "get_ini_dir", lambda: tmp_path)
+    assert netsim.NetsimRadio("e2e")._http_port() is None
