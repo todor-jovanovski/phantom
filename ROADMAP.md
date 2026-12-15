@@ -51,8 +51,6 @@ How it is tested:
 
 ## Open questions
 
-- **License.**
-  Not chosen.
 - **Timing fidelity under netsim.**
   netsim ends a lost link after about 3 s regardless of the negotiated supervision timeout, and notification delivery jitters.
   Whether that matters for the apps people test is worth learning from use before working around it.

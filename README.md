@@ -266,5 +266,5 @@ Most tests need no emulator: they run a Phantom peripheral and a Bumble central 
 
 ## License
 
-Not chosen yet.
-Until a license is added, no rights to use, modify or distribute this code are granted.
+Copyright 2026 Todor Jovanovski.
+Licensed under the [Apache License, Version 2.0](LICENSE).
