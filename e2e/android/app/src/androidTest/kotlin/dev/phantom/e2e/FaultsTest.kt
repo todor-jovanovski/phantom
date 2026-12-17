@@ -57,10 +57,18 @@ class FaultsTest {
         @AfterClass
         @JvmStatic
         fun report() {
-            val platform = "API ${Build.VERSION.SDK_INT} ${Build.MODEL}"
+            val platform = "API $apiLevel ${Build.MODEL}"
             observations.forEach { (fault, saw) -> Log.i("PhantomCompat", "| $platform | $fault | $saw |") }
             phantom.close()
         }
+
+        // SDK_INT alone cannot tell Android 16 (36) from its 36.1 feature drop, whose rows may differ.
+        private val apiLevel: String
+            get() {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return "${Build.VERSION.SDK_INT}"
+                val full = Build.VERSION.SDK_INT_FULL
+                return "${Build.getMajorSdkVersion(full)}.${Build.getMinorSdkVersion(full)}"
+            }
     }
 
     @Before
