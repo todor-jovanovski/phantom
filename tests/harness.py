@@ -143,6 +143,7 @@ class Rig:
         self.clock = Clock()
         self.events = EventLog(self.clock)
         self.handle = LocalLinkHandle(self.link, "peripheral") if droppable else None
+        self.others: list[Peripheral] = []
         self._centrals = 1
 
     async def start(self) -> Rig:
@@ -161,9 +162,21 @@ class Rig:
         await self.central_device.power_on()
         return self
 
-    async def connect(self) -> Central:
-        connection = await self.central_device.connect(self.peripheral.device.random_address)
-        return Central(connection)
+    async def serve_another(self, profile: dict[str, Any]) -> Peripheral:
+        """Serves one more peripheral on the same link and event log, as `phantom run` serves several."""
+        result = parse(json.dumps(profile))
+        assert result.profile is not None, result.errors
+        name = result.profile.name
+        peripheral = Peripheral(
+            result.profile, _device(self.link, name, device_address(name)), self.events, self.clock
+        )
+        self.others.append(peripheral)
+        await peripheral.start()
+        return peripheral
+
+    async def connect(self, peripheral: Peripheral | None = None) -> Central:
+        target = peripheral or self.peripheral
+        return Central(await self.central_device.connect(target.device.random_address))
 
     # Bumble's emulated controller has no supervision timeout, so after a link loss the first central still
     # holds its connection; a phone's would have timed out, which a fresh central stands in for.
@@ -179,4 +192,5 @@ class Rig:
         return [e for e in self.events.since(0).events if e["type"] == kind]
 
     async def stop(self) -> None:
-        await self.peripheral.stop()
+        for peripheral in [self.peripheral, *self.others]:
+            await peripheral.stop()
