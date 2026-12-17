@@ -173,14 +173,14 @@ advertise: over the 31-byte budget by 17
 A fault is a rule: armed in a profile's `faults` or at runtime with `arm`, it applies to every connection until disarmed and counts its triggers afresh on each connection.
 `characteristic` is optional on request faults, where leaving it out means every characteristic.
 
-The right-hand column is what an app on the API 35 emulator was told, as measured by [the end-to-end suite](e2e/android); [COMPATIBILITY.md](COMPATIBILITY.md) has the details.
+The right-hand column is what an app on the emulator was told from API 33 to 37.0, as measured by [the end-to-end suite](e2e/android); [COMPATIBILITY.md](COMPATIBILITY.md) has the details.
 
 | Fault | Parameters | What the app sees |
 |---|---|---|
 | `errorResponse` | `on` (`read`/`write`), `status`, `every` | The status in `onCharacteristicRead`/`onCharacteristicWrite`, such as `0x80` or `GATT_WRITE_NOT_PERMITTED`. |
 | `slowResponse` | `on`, `delayMs`, `every` | The callback after the delay. |
-| `noResponse` | `on`, `every` | Nothing, until Android's 30 s ATT timeout fails the request with 133 and drops the link with status 22. |
-| `disconnectAfterWrite` | `count`, `reason` | The nth write fails with 133 and the link drops with the reason, because the peripheral hung up after receiving it and before answering. |
+| `noResponse` | `on`, `every` | Nothing, until Android's 30 s ATT timeout drops the link with status 22; the request fails with 133 first, except on Android 17, where it gets no callback. |
+| `disconnectAfterWrite` | `count`, `reason` | The link drops with the reason, the peripheral having hung up after receiving the nth write and before answering; the write fails with 133 first, except on Android 17, where it gets no callback. |
 | `disconnect` | `afterMs`, `reason` | A clean disconnect with the reason, by default 19. |
 | `linkLoss` | `afterMs`, `durationMs` | A supervision timeout, status 8, as when a device goes out of range; it advertises again when the radio returns. Needs `android-netsim`. |
 | `refuseConnection` | `reason` | `connectGatt` fails with 133 without ever reporting a connection. |
@@ -189,8 +189,8 @@ The right-hand column is what an app on the API 35 emulator was told, as measure
 | `duplicateNotifications` | `characteristic`, `every` | Every nth notification arrives twice. |
 | `truncateNotifications` | `characteristic`, `toBytes`, `every` | Shorter notifications, exactly as sent; with `toBytes` 0 an empty array, which a parser reading `value[0]` throws on. |
 | `garbageNotifications` | `characteristic`, `every`, `seed` | Right-length notifications of seeded random bytes, exactly as sent, since Android never inspects a value. |
-| `requestMtu` | `mtu`, `delayMs` | The peripheral starts the one MTU exchange a connection gets, so the app's own `requestMtu` reports the peripheral's choice. |
-| `requestConnectionParameters` | `intervalMs`, `latency`, `timeoutMs`, `delayMs` | Android applies them and reports `onConnectionUpdated`. |
+| `requestMtu` | `mtu`, `delayMs` | The peripheral starts the MTU exchange, so the app's own `requestMtu` reports the peripheral's choice; Android 13 still sends the app's exchange, which the peripheral answers with the same limit. |
+| `requestConnectionParameters` | `intervalMs`, `latency`, `timeoutMs`, `delayMs` | Android applies them and reports `onConnectionUpdated`; from API 36.1 that follows an update of Android's own just after connecting. |
 
 `linkLoss` drops the device's own connection to netsim, so its controller leaves the simulated air and the central's supervision timeout runs out; after `durationMs` the device reconnects as a fresh controller and advertises again.
 netsim's controller announces a power-off as it closes, and netsim almost always takes the device off the air before that notice goes out; in the rare run where it does not, the central reports status 21 at once instead of the timeout.

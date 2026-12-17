@@ -16,6 +16,8 @@ It needs `uv`, `adb` on the `PATH`, and `ANDROID_HOME` or an `e2e/android/local.
 With a phone attached as well, set `ANDROID_SERIAL` to the emulator's serial, or Gradle installs the suite on every device.
 
 The suite takes about two minutes, most of it waiting out Android's 30 s ATT timeout in the `noResponse` test.
+CI runs it on API 33, 34, 35, 36, 36.1 and 37.0 on every push.
+Where Android's answer differs between levels, the test expects each level's own, so a new image that changes it fails rather than drifting from [COMPATIBILITY.md](../COMPATIBILITY.md).
 
 ## What the app declares
 

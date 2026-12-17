@@ -25,6 +25,7 @@ How it is tested:
 - `uv run pytest` runs the peripheral and a Bumble central on an in-process link, covering every fault, behaviour and fixture over real ATT exchanges.
 - `./gradlew :client:test` covers the client, and both suites read one contract file of fault JSON.
 - `e2e/run.sh` runs an instrumented suite on the emulator that exercises each fault through Android's own Bluetooth stack; its observations fill [COMPATIBILITY.md](COMPATIBILITY.md).
+  CI runs it on API 33, 34, 35, 36, 36.1 and 37.0, and each level's answers are asserted, so a level that changes fails the build.
 
 ## Not done
 
@@ -36,7 +37,7 @@ How it is tested:
 3. **Publishing the client.**
    `dev.phantom:client` is consumed as a composite build until it is published to a Maven repository.
 4. **Publishing the Python package** to PyPI, so `pip install phantom-ble` works without a Git URL.
-5. **More of the compatibility table**: other emulator API levels, and real phones once the dongle path is verified.
+5. **More of the compatibility table**: real phones once the dongle path is verified, and API 31 and 32, whose emulators have Bluetooth but whose GATT calls the suite does not use yet.
 
 ## Decided against
 
