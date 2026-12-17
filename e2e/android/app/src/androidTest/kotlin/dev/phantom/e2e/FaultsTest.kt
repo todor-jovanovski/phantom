@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import dev.phantom.client.Event
 import dev.phantom.client.Fault
 import dev.phantom.client.Operation
 import dev.phantom.client.Phantom
@@ -69,6 +70,14 @@ class FaultsTest {
         private val sdkFull =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) Build.VERSION.SDK_INT_FULL else Build.VERSION.SDK_INT * 100_000
         private const val ANDROID_16_1 = 3_600_001
+        private const val ANDROID_17 = 3_700_000
+
+        // netsim's controller announces a power-off as it closes, which a central rarely hears before the device
+        // has left the air; Phantom cannot order the two.
+        private const val NETSIM_POWER_OFF = 0x15
+
+        // A request still pending when the link drops fails with 133 until Android 17, which drops its callback.
+        private val pendingFailure = if (sdkFull >= ANDROID_17) emptyList() else listOf(133)
         private val apiLevel = "${sdkFull / 100_000}" + if (sdkFull >= 3_600_000) ".${sdkFull % 100_000}" else ""
     }
 
@@ -149,10 +158,15 @@ class FaultsTest {
         val start = now()
         session.read(session.characteristic(SERVICE, VALUE))
         val state = session.await(GattEvent.ConnectionState::class, 45_000)
-        val read = session.drain(GattEvent.Read::class).map { it.status }
-        observe("noResponse on read", "read fails with $read; disconnected with status ${state.status} after ${state.atMs - start} ms")
+        Thread.sleep(2_000)
+        val reads = session.drain(GattEvent.Read::class).map { it.status to it.atMs }
+        observe(
+            "noResponse on read",
+            "the read ${pendingOutcome(reads, state)}; disconnected with status ${state.status} after ${state.atMs - start} ms",
+        )
         assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
         assertTrue(state.atMs - start in 29_000..35_000)
+        assertEquals(pendingFailure, reads.map { it.first })
     }
 
     @Test
@@ -175,18 +189,21 @@ class FaultsTest {
         assertEquals(BluetoothGatt.GATT_SUCCESS, session.await(GattEvent.Write::class, 5_000).status)
         session.write(value, byteArrayOf(2))
         val state = session.await(GattEvent.ConnectionState::class, 10_000)
-        val writes = session.drain(GattEvent.Write::class).map { it.status }
-        observe("disconnectAfterWrite 2", "second write callbacks $writes; disconnected with status ${state.status}")
+        Thread.sleep(2_000)
+        val writes = session.drain(GattEvent.Write::class).map { it.status to it.atMs }
+        observe("disconnectAfterWrite 2", "the second write ${pendingOutcome(writes, state)}; disconnected with status ${state.status}")
         assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
+        assertEquals(pendingFailure, writes.map { it.first })
         assertArrayEquals(byteArrayOf(2), e2e.awaitEvent("write", mark) { it.value?.contentEquals(byteArrayOf(2)) == true }.value)
     }
 
     @Test
     fun aLinkLossIsASupervisionTimeoutAndThePeripheralComesBack() {
-        val session = connect()
-        val start = now()
-        e2e.linkLoss(4.seconds)
-        val state = session.await(GattEvent.ConnectionState::class, 20_000)
+        val (start, state) = loseLink(connect()).let { first ->
+            if (first.second.status != NETSIM_POWER_OFF) return@let first
+            Log.w("PhantomE2e", "netsim announced a power-off before taking e2e off the air; losing the link again")
+            loseLink(connect())
+        }
         observe("linkLoss (off the air)", "onConnectionStateChange status ${state.status} after ${state.atMs - start} ms")
         assertEquals(BluetoothProfile.STATE_DISCONNECTED, state.newState)
         assertEquals(0x08, state.status)
@@ -269,9 +286,7 @@ class FaultsTest {
         nus.subscribe(nus.characteristic(NUS, NUS_TX))
         val session = connect()
         session.subscribe(session.characteristic(SERVICE, VALUE))
-        val start = now()
-        e2e.linkLoss(4.seconds)
-        val lost = session.await(GattEvent.ConnectionState::class, 20_000)
+        val (start, lost) = loseLink(session)
         Thread.sleep(3_000)
         val since = nus.drain(GattEvent.Notification::class).filter { it.atMs > start }
         observe(
@@ -279,7 +294,7 @@ class FaultsTest {
             "that link reports status ${lost.status} after ${lost.atMs - start} ms; the other stays connected and " +
                 "delivers ${since.size} notifications in the ${now() - start} ms since the loss, one a second as before",
         )
-        assertEquals(0x08, lost.status)
+        assertTrue("status ${lost.status}", lost.status == 0x08 || lost.status == NETSIM_POWER_OFF)
         assertTrue(nus.drain(GattEvent.ConnectionState::class).isEmpty())
         assertTrue("${since.size} notifications", since.size >= 4)
         assertTrue(since.all { it.characteristic == NUS_TX })
@@ -306,21 +321,25 @@ class FaultsTest {
 
     @Test
     fun requestedConnectionParametersReachTheApp() {
+        val start = now()
         val session = connect()
+        // From 36.1, Android connects with fast parameters and soon moves the link to its balanced ones itself.
+        val own = if (sdkFull >= ANDROID_16_1) session.await(GattEvent.ConnectionUpdated::class, 10_000) else null
         val mark = phantom.cursor()
+        val requested = Triple(80, 4, 600)
         e2e.requestConnectionParameters(100.milliseconds, 4, 6.seconds)
-        val link = e2e.awaitEvent("connectionParameters", since = mark).fields
-        Thread.sleep(1_000)
-        val updates = session.drain(GattEvent.ConnectionUpdated::class).map { Triple(it.interval, it.latency, it.timeout) }
-        fun number(key: String) = link.getValue(key).jsonPrimitive.double
-        val applied = Triple((number("intervalMs") / 1.25).roundToInt(), number("latency").roundToInt(), (number("timeoutMs") / 10).roundToInt())
-        observe("requestConnectionParameters 100 ms, 4, 6 s", "onConnectionUpdated $updates, in 1.25 ms and 10 ms units; the link runs at $applied")
-        assertEquals(listOf(applied), updates)
-        if (sdkFull >= ANDROID_16_1) {
-            assertEquals(0 to 500, applied.second to applied.third)
-        } else {
-            assertEquals(Triple(80, 4, 600), applied)
-        }
+        val updated = session.await(GattEvent.ConnectionUpdated::class, 5_000)
+        e2e.awaitEvent("connectionParameters", since = mark) { parameters(it) == requested }
+        Thread.sleep(500)
+        val later = session.drain(GattEvent.ConnectionUpdated::class)
+        observe(
+            "requestConnectionParameters 100 ms, 4, 6 s",
+            (own?.let { "Android first moves the link to ${parameters(it)} ${it.atMs - start} ms after connectGatt; then " } ?: "") +
+                "onConnectionUpdated${parameters(updated)}, in 1.25 ms and 10 ms units, as requested",
+        )
+        own?.let { assertEquals(Triple(40, 0, 500), parameters(it)) }
+        assertEquals(requested, parameters(updated))
+        assertTrue("$later", later.isEmpty())
     }
 
     @Test
@@ -366,6 +385,30 @@ class FaultsTest {
         val sent = e2e.events(since = mark).events.filter { it.type == "notified" && it.characteristic == "value" }
         assertEquals(sent.take(received.size).map { hex(it.value!!) }, received.map(::hex))
         return received
+    }
+
+    /** Takes e2e off the air for 4 s and returns when, and how, [session]'s link ended. */
+    private fun loseLink(session: GattSession): Pair<Long, GattEvent.ConnectionState> {
+        val start = now()
+        e2e.linkLoss(4.seconds)
+        return start to session.await(GattEvent.ConnectionState::class, 20_000)
+    }
+
+    private fun pendingOutcome(callbacks: List<Pair<Int, Long>>, disconnected: GattEvent.ConnectionState): String =
+        if (callbacks.isEmpty()) {
+            "gets no callback, even 2 s after the disconnect"
+        } else {
+            callbacks.joinToString { (status, atMs) ->
+                "fails with $status ${if (atMs <= disconnected.atMs) "before" else "after"} the disconnect"
+            }
+        }
+
+    private fun parameters(update: GattEvent.ConnectionUpdated) = Triple(update.interval, update.latency, update.timeout)
+
+    /** A `connectionParameters` event in the units Android reports: 1.25 ms intervals and a 10 ms timeout. */
+    private fun parameters(event: Event): Triple<Int, Int, Int> {
+        fun number(key: String) = event.fields.getValue(key).jsonPrimitive.double
+        return Triple((number("intervalMs") / 1.25).roundToInt(), number("latency").roundToInt(), (number("timeoutMs") / 10).roundToInt())
     }
 
     private fun counter(value: ByteArray): Int = ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN).int

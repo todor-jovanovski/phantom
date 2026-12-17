@@ -193,6 +193,7 @@ The right-hand column is what an app on the API 35 emulator was told, as measure
 | `requestConnectionParameters` | `intervalMs`, `latency`, `timeoutMs`, `delayMs` | Android applies them and reports `onConnectionUpdated`. |
 
 `linkLoss` drops the device's own connection to netsim, so its controller leaves the simulated air and the central's supervision timeout runs out; after `durationMs` the device reconnects as a fresh controller and advertises again.
+netsim's controller announces a power-off as it closes, and netsim almost always takes the device off the air before that notice goes out; in the rare run where it does not, the central reports status 21 at once instead of the timeout.
 A peripheral can only disconnect with the reasons HCI allows: `0x05`, `0x13`, `0x14`, `0x15`, `0x1a`, `0x29` and `0x3b`.
 Faults compose in the order they were armed; a notification one fault dropped is not seen by the faults after it.
 
