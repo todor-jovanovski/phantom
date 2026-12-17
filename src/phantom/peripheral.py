@@ -203,9 +203,13 @@ class Peripheral:
         self._values[characteristic] = value
 
     async def request_mtu(self, mtu: int) -> int:
-        connection = self._require_connection()
-        negotiated = await connection.gatt_client.request_mtu(mtu)
-        return negotiated
+        return await self._exchange_mtu(self._require_connection(), mtu)
+
+    async def _exchange_mtu(self, connection: Connection, mtu: int) -> int:
+        # A device has one receive limit, so having told the central it takes `mtu`, it answers the
+        # central's own exchange, which Android 13 still sends, with no more.
+        self.device.gatt_server.max_mtu = min(self.profile.max_mtu, mtu)
+        return await connection.gatt_client.request_mtu(mtu)
 
     async def request_connection_parameters(self, interval_ms: float, latency: int, timeout_ms: int) -> None:
         connection = self._require_connection()
@@ -295,6 +299,7 @@ class Peripheral:
                 if _is_timed(c.behaviour)
             }
         )
+        self.device.gatt_server.max_mtu = self.profile.max_mtu
         self._connection = None
         self._faults = None
         self._disconnected.set()
@@ -434,7 +439,7 @@ class Peripheral:
         self._emit_fault(fault)
         match rule:
             case RequestMtu(mtu):
-                await connection.gatt_client.request_mtu(mtu)
+                await self._exchange_mtu(connection, mtu)
             case RequestConnectionParameters(interval_ms, latency, timeout_ms):
                 await connection.update_parameters(interval_ms, interval_ms, latency, timeout_ms)
             case Disconnect(_, reason):

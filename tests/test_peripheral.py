@@ -166,6 +166,17 @@ async def test_the_peripheral_can_start_the_mtu_exchange(make_rig):
     assert [e["mtu"] for e in rig.events_of("mtu")] == [100]
 
 
+async def test_a_peripheral_that_started_the_exchange_answers_the_centrals_with_the_same_limit(make_rig):
+    rig = await make_rig()
+    central = await rig.connect()
+    assert await rig.peripheral.request_mtu(100) == 100
+    assert await central.peer.request_mtu(247) == 100
+
+    await central.connection.disconnect()
+    again = await rig.connect()
+    assert await again.peer.request_mtu(247) == 247
+
+
 async def test_notifications_can_be_dropped_duplicated_and_truncated(make_rig):
     rig = await make_rig(
         services=[
