@@ -13,6 +13,8 @@ import dev.phantom.client.Fault
 import dev.phantom.client.Operation
 import dev.phantom.client.Phantom
 import dev.phantom.client.PhantomDevice
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
@@ -25,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -62,13 +65,11 @@ class FaultsTest {
             phantom.close()
         }
 
-        // SDK_INT alone cannot tell Android 16 (36) from its 36.1 feature drop, whose rows may differ.
-        private val apiLevel: String
-            get() {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return "${Build.VERSION.SDK_INT}"
-                val full = Build.VERSION.SDK_INT_FULL
-                return "${Build.getMajorSdkVersion(full)}.${Build.getMinorSdkVersion(full)}"
-            }
+        // SDK_INT alone cannot tell Android 16 (36) from its 36.1 feature drop, where Android's answers differ.
+        private val sdkFull =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) Build.VERSION.SDK_INT_FULL else Build.VERSION.SDK_INT * 100_000
+        private const val ANDROID_16_1 = 3_600_001
+        private val apiLevel = "${sdkFull / 100_000}" + if (sdkFull >= 3_600_000) ".${sdkFull % 100_000}" else ""
     }
 
     @Before
@@ -291,21 +292,35 @@ class FaultsTest {
         assertEquals(100, e2e.requestMtu(100))
         Thread.sleep(300)
         val unprompted = session.drain(GattEvent.MtuChanged::class)
+        val mark = phantom.cursor()
         session.requestMtu(247)
         val changed = session.await(GattEvent.MtuChanged::class, 5_000)
-        observe("requestMtu 100 from the peripheral", "no callback until the app asks ($unprompted); requestMtu(247) then reports ${changed.mtu}")
+        val sent = e2e.events(since = mark).events.any { it.type == "mtu" }
+        observe(
+            "requestMtu 100 from the peripheral",
+            "no callback until the app asks ($unprompted); requestMtu(247) then reports ${changed.mtu}, and Android " +
+                if (sent) "sends the app's exchange, which the peripheral answers with 100" else "sends no exchange of its own",
+        )
         assertEquals(100, changed.mtu)
     }
 
     @Test
     fun requestedConnectionParametersReachTheApp() {
         val session = connect()
-        e2e.requestConnectionParameters(50.milliseconds, 4, 6.seconds)
-        val updated = session.await(GattEvent.ConnectionUpdated::class, 5_000)
-        observe("requestConnectionParameters 50 ms, 4, 6 s", "onConnectionUpdated(${updated.interval}, ${updated.latency}, ${updated.timeout})")
-        assertEquals(40, updated.interval)
-        assertEquals(4, updated.latency)
-        assertEquals(600, updated.timeout)
+        val mark = phantom.cursor()
+        e2e.requestConnectionParameters(100.milliseconds, 4, 6.seconds)
+        val link = e2e.awaitEvent("connectionParameters", since = mark).fields
+        Thread.sleep(1_000)
+        val updates = session.drain(GattEvent.ConnectionUpdated::class).map { Triple(it.interval, it.latency, it.timeout) }
+        fun number(key: String) = link.getValue(key).jsonPrimitive.double
+        val applied = Triple((number("intervalMs") / 1.25).roundToInt(), number("latency").roundToInt(), (number("timeoutMs") / 10).roundToInt())
+        observe("requestConnectionParameters 100 ms, 4, 6 s", "onConnectionUpdated $updates, in 1.25 ms and 10 ms units; the link runs at $applied")
+        assertEquals(listOf(applied), updates)
+        if (sdkFull >= ANDROID_16_1) {
+            assertEquals(0 to 500, applied.second to applied.third)
+        } else {
+            assertEquals(Triple(80, 4, 600), applied)
+        }
     }
 
     @Test
