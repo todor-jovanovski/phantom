@@ -18,7 +18,7 @@ What exists and is tested:
 - `dev.phantom:client`, the Kotlin client, with a build guard against Android dependencies.
 - 39 fixtures across SIG services, vendor pseudo-standards and misbehaving devices.
 - Record mode, writing a replay profile from a capture.
-- Several devices served from one process, each its own netsim device.
+- Several devices served from one process, each its own netsim device, with one central linked to several at once and a fault on one leaving the others alone.
 
 How it is tested:
 
@@ -37,8 +37,6 @@ How it is tested:
    `dev.phantom:client` is consumed as a composite build until it is published to a Maven repository.
 4. **Publishing the Python package** to PyPI, so `pip install phantom-ble` works without a Git URL.
 5. **More of the compatibility table**: other emulator API levels, and real phones once the dongle path is verified.
-6. **Linking a central to several peripherals in a test.**
-   Several devices can be served already; the suite does not yet exercise an app connected to more than one.
 
 ## Decided against
 

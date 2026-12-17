@@ -26,9 +26,13 @@ Every row came out the same on both, apart from durations a few milliseconds apa
 | `disconnect` with `0x13` | `onConnectionStateChange` status 19 |
 | `disconnectAfterWrite` 2 | The second write's callback reports 133, then `onConnectionStateChange` status 19 |
 | `linkLoss` (off the air) | `onConnectionStateChange` status 8 after 2982 ms; the device is connectable again once the radio returns |
+| `linkLoss` on one of two connected peripherals | Only that link reports status 8, after about 3 s; the other stays connected and keeps delivering its notifications on time |
 | `refuseConnection` | No connected state at all: one `onConnectionStateChange` with state 0 and status 133 |
 | `stopNotifying` after 5 | Exactly 5 notifications; the link stays up |
 | `dropNotifications` every 2, then `duplicateNotifications` | Counters `0, 0, 2, 2, 4, 4, ...`: every other value lost and each survivor delivered twice |
+| `truncateNotifications` to 1 byte, every 2 | Sizes `4, 1, 4, 1, ...`, each value exactly as sent |
+| `truncateNotifications` to 0 bytes, every 2 | Sizes `4, 0, 4, 0, ...`: an empty notification reaches `onCharacteristicChanged` as an empty array |
+| `garbageNotifications` every 2 | Every other value is 4 random bytes, delivered exactly as sent |
 | `requestMtu` 100 from the peripheral | No callback when it happens; the app's later `requestMtu(247)` reports 100 |
 | `requestConnectionParameters` 50 ms, latency 4, 6 s | The hidden `onConnectionUpdated(40, 4, 600)`, in 1.25 ms and 10 ms units |
 | `maxMtu` 23 | `requestMtu(517)` reports 23; a 100-byte notification arrives as 20 bytes |

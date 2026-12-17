@@ -187,8 +187,8 @@ The right-hand column is what an app on the API 35 emulator was told, as measure
 | `stopNotifying` | `characteristic`, `afterMs` or `afterCount` | Notifications stop; the link stays up. |
 | `dropNotifications` | `characteristic`, `every` | Every nth notification never arrives. |
 | `duplicateNotifications` | `characteristic`, `every` | Every nth notification arrives twice. |
-| `truncateNotifications` | `characteristic`, `toBytes`, `every` | Shorter notifications than the parser expects. |
-| `garbageNotifications` | `characteristic`, `every`, `seed` | Right-length notifications of seeded random bytes. |
+| `truncateNotifications` | `characteristic`, `toBytes`, `every` | Shorter notifications, exactly as sent; with `toBytes` 0 an empty array, which a parser reading `value[0]` throws on. |
+| `garbageNotifications` | `characteristic`, `every`, `seed` | Right-length notifications of seeded random bytes, exactly as sent, since Android never inspects a value. |
 | `requestMtu` | `mtu`, `delayMs` | The peripheral starts the one MTU exchange a connection gets, so the app's own `requestMtu` reports the peripheral's choice. |
 | `requestConnectionParameters` | `intervalMs`, `latency`, `timeoutMs`, `delayMs` | Android applies them and reports `onConnectionUpdated`. |
 

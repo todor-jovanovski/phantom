@@ -226,6 +226,58 @@ class FaultsTest {
     }
 
     @Test
+    fun truncatedNotificationsReachTheAppShortened() {
+        e2e.arm(Fault.TruncateNotifications("value", toBytes = 1, every = 2))
+        val received = notificationsOfValue(1_200)
+        observe("truncateNotifications to 1 byte every 2", "sizes ${received.map { it.size }}, each as sent")
+        assertTrue(received.size >= 6)
+        assertEquals(List(received.size) { if (it % 2 == 0) 4 else 1 }, received.map { it.size })
+    }
+
+    @Test
+    fun anEmptyNotificationStillReachesTheApp() {
+        e2e.arm(Fault.TruncateNotifications("value", toBytes = 0, every = 2))
+        val received = notificationsOfValue(1_200)
+        observe("truncateNotifications to 0 bytes every 2", "sizes ${received.map { it.size }}")
+        assertTrue(received.size >= 6)
+        assertEquals(List(received.size) { if (it % 2 == 0) 4 else 0 }, received.map { it.size })
+    }
+
+    @Test
+    fun garbageNotificationsReachTheAppUnchanged() {
+        e2e.arm(Fault.GarbageNotifications("value", every = 2, seed = 7))
+        val received = notificationsOfValue(1_200)
+        val intact = received.filterIndexed { index, _ -> index % 2 == 0 }.map(::counter)
+        observe("garbageNotifications every 2", "every other value is 4 random bytes, each as sent: ${received.take(4).map(::hex)}")
+        assertTrue(received.size >= 6)
+        assertTrue(received.all { it.size == 4 })
+        assertTrue("$intact", intact.zipWithNext().all { (a, b) -> b - a == 2 })
+    }
+
+    @Test
+    fun aLinkLossOnOnePeripheralLeavesTheOtherConnected() {
+        val nus = connect("small-mtu", NUS)
+        nus.subscribe(nus.characteristic(NUS, NUS_TX))
+        val session = connect()
+        session.subscribe(session.characteristic(SERVICE, VALUE))
+        val start = now()
+        e2e.linkLoss(4.seconds)
+        val lost = session.await(GattEvent.ConnectionState::class, 20_000)
+        Thread.sleep(3_000)
+        val since = nus.drain(GattEvent.Notification::class).filter { it.atMs > start }
+        observe(
+            "linkLoss on one of two connected peripherals",
+            "that link reports status ${lost.status} after ${lost.atMs - start} ms; the other stays connected and " +
+                "delivers ${since.size} notifications in the ${now() - start} ms since the loss, one a second as before",
+        )
+        assertEquals(0x08, lost.status)
+        assertTrue(nus.drain(GattEvent.ConnectionState::class).isEmpty())
+        assertTrue("${since.size} notifications", since.size >= 4)
+        assertTrue(since.all { it.characteristic == NUS_TX })
+        assertTrue(phantom.devices().single { it.id == "small-mtu" }.connected)
+    }
+
+    @Test
     fun aPeripheralStartedMtuExchangePreemptsTheApps() {
         val session = connect()
         assertEquals(100, e2e.requestMtu(100))
@@ -281,5 +333,19 @@ class FaultsTest {
         assertArrayEquals(byteArrayOf(0x02, 0x15), data.copyOfRange(0, 2))
     }
 
+    /** Subscribes to e2e's value for [forMs] and returns what the app received, checked against what Phantom sent. */
+    private fun notificationsOfValue(forMs: Long): List<ByteArray> {
+        val session = connect()
+        val mark = phantom.cursor()
+        session.subscribe(session.characteristic(SERVICE, VALUE))
+        Thread.sleep(forMs)
+        val received = session.drain(GattEvent.Notification::class).map { it.value }
+        val sent = e2e.events(since = mark).events.filter { it.type == "notified" && it.characteristic == "value" }
+        assertEquals(sent.take(received.size).map { hex(it.value!!) }, received.map(::hex))
+        return received
+    }
+
     private fun counter(value: ByteArray): Int = ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN).int
+
+    private fun hex(value: ByteArray): String = value.joinToString("") { "%02x".format(it) }
 }
